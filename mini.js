@@ -30,7 +30,7 @@ function build(node, scope, out) {
     const w = whole(a.value);
     if (a.name.startsWith('on')) v.on[a.name === 'onchange' ? 'input' : a.name.slice(2)] = look(w, scope);
     else if (a.name === 'value' && w) v.value = String(look(w, scope) ?? '');
-    else v.attrs[a.name] = fill(a.value, scope);
+    else if (!(w && look(w, scope) === undefined)) v.attrs[a.name] = fill(a.value, scope);
   }
   if (tag === 'a' && v.attrs.href === '#') v.idle = true;
   if (tag === 'button' && !v.on.click && !('disabled' in v.attrs)) v.idle = true;

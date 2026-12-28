@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>PrinceBooks shop till: mock-up for feedback</title>
-<meta name="description" content="Try the planned shop till for Princemart Hardware and say what you think.">
+<title>PrinceBooks: mock-up for feedback</title>
+<meta name="description" content="Try the planned accounts and shop till for Princemart Hardware and say what you think.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&display=swap">
@@ -36,13 +36,14 @@ textarea{display:block;width:100%;min-height:150px;margin:6px 0 12px;padding:12p
 <body>
 <header><div class="in">
 <div class="logo">Prince<i>Books</i></div>
-<h1>Try our new shop till and tell us what to change</h1>
-<p>This is a mock-up for Princemart Hardware. The names, sales and stock are made up, and nothing you type is saved. Payment and Receipt always show the same example sale.</p>
-<a class="go" href="till.html">Open the till</a>
+<h1>Try PrinceBooks and tell us what to change</h1>
+<p>This is a mock-up of the accounts and shop till for Princemart Hardware. The names, sales and stock are made up, and nothing you type is saved. Payment and Receipt always show the same example sale.</p>
+<a class="go" href="books.html">Open PrinceBooks</a>
 </div></header>
 <main class="in">
-<h2>The five screens</h2>
+<h2>The screens</h2>
 <ul>
+<li><a href="books.html"><img src="books.jpg" alt="" width="640" height="400" loading="lazy"><strong>PrinceBooks</strong><span>The whole system: menu, sales, purchases, banking, reports</span></a></li>
 <li><a href="till.html"><img src="till.jpg" alt="" width="640" height="400" loading="lazy"><strong>Till</strong><span>Find items, set quantities, give a discount</span></a></li>
 <li><a href="payment.html"><img src="payment.jpg" alt="" width="640" height="400" loading="lazy"><strong>Payment</strong><span>Split between US$, ZiG, EcoCash and swipe</span></a></li>
 <li><a href="receipt.html"><img src="receipt.jpg" alt="" width="640" height="400" loading="lazy"><strong>Receipt</strong><span>Print on 58 or 80 mm paper, or send by WhatsApp</span></a></li>
@@ -51,7 +52,7 @@ textarea{display:block;width:100%;min-height:150px;margin:6px 0 12px;padding:12p
 </ul>
 <section class="fb" id="feedback">
 <div><h2>What we want to know</h2>
-<ol><li>Could a new shop assistant use this on their first day?</li><li>What was confusing or slow?</li><li>What is missing?</li><li>Did you try it on a phone, a tablet or a laptop?</li></ol></div>
+<ol><li>Can you find things in the menu without help?</li><li>Could a new shop assistant use the till on their first day?</li><li>What was confusing or slow?</li><li>What is missing?</li><li>Did you try it on a phone, a tablet or a laptop?</li></ol></div>
 <div><label for="msg">Your feedback</label>
 <textarea id="msg" placeholder="Type here"></textarea>
 <div class="row"><button class="go" id="wa" type="button">Send by WhatsApp</button><button class="alt" id="cp" type="button">Copy text</button></div>
@@ -60,7 +61,7 @@ textarea{display:block;width:100%;min-height:150px;margin:6px 0 12px;padding:12p
 </main>
 <script>
 const msg = document.getElementById('msg'), tell = document.getElementById('say');
-const text = () => 'PrinceBooks till feedback: ' + msg.value.trim();
+const text = () => 'PrinceBooks feedback: ' + msg.value.trim();
 const empty = () => { if (msg.value.trim()) return false; tell.textContent = 'Please type your feedback first.'; msg.focus(); return true; };
 document.getElementById('wa').addEventListener('click', () => { if (!empty()) window.open('https://wa.me/?text=' + encodeURIComponent(text()), '_blank', 'noopener'); });
 document.getElementById('cp').addEventListener('click', async () => { if (empty()) return; try { await navigator.clipboard.writeText(text()); tell.textContent = 'Copied. Paste it into a message.'; } catch (e) { msg.select(); tell.textContent = 'Press copy on your keyboard or phone.'; } });

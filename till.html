@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Till · PrinceBooks mock-up</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&display=swap">
+<link rel="stylesheet" href="mock.css">
+<style>
+body{margin:0}
+a{color:#1b5440}a:hover{color:#0f3326}
+</style>
+</head>
+<body>
+<nav class="mock" aria-label="Mock-up screens"><b>Mock-up</b><a href="till.html" aria-current=page>Till</a><a href="payment.html">Payment</a><a href="receipt.html">Receipt</a><a href="end-of-day.html">End of day</a><a href="analytics.html">Analytics</a><a href="index.html#feedback">Give feedback</a></nav>
+<div id="app"></div>
+<div id="note" role="status" hidden>This button does nothing yet. It is only a mock-up.</div>
+<noscript>Please switch on JavaScript to see this mock-up.</noscript>
+<template id="screen">
+<div style="min-height: 100vh; box-sizing: border-box; display: flex; background: #edefea; color: #1c2422; font-family: Archivo, system-ui, sans-serif; font-size: 15px; line-height: 1.4">
+
+<sc-if value="{{wide}}" hint-placeholder-val="{{ true }}">
+<div style="width: 208px; flex: none; box-sizing: border-box; background: #1c2422; color: #b8c1bd; padding: 20px 14px; display: flex; flex-direction: column; gap: 4px">
+<div style="padding: 0 10px; font-size: 24px; font-weight: 700; font-stretch: 75%; color: #ffffff">Prince<span style="color: #d9a21b">Books</span></div>
+<div style="margin: 14px 0 16px; padding: 10px 12px; border-radius: 8px; background: #26302d">
+<div style="font-weight: 600; color: #ffffff">Princemart Hardware</div>
+<div style="font-size: 13px">Rudo, cashier</div>
+</div>
+<a href="till.html" style="padding: 11px 12px; border-radius: 6px; background: #33403c; color: #ffffff; font-weight: 500; text-decoration: none">Till</a>
+<a href="end-of-day.html" style="padding: 11px 12px; border-radius: 6px; color: #b8c1bd; text-decoration: none">End of day</a>
+<div style="margin-top: auto; padding: 10px 12px; font-size: 13px">Shift opened 07:45<br>Float US$50.00 and ZiG 260.00</div>
+</div>
+</sc-if>
+
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column">
+
+<sc-if value="{{narrow}}" hint-placeholder-val="{{ false }}">
+<div style="background: #1c2422; color: #ffffff; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 12px">
+<button type="button" aria-label="Menu" style="width: 44px; height: 44px; border: 0; background: transparent; color: #ffffff; display: grid; place-items: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+<div style="font-size: 20px; font-weight: 700; font-stretch: 75%">Prince<span style="color: #d9a21b">Books</span></div>
+<div style="font-size: 13px; color: #b8c1bd; min-width: 44px; text-align: right">Rudo</div>
+</div>
+</sc-if>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 16px 20px 12px">
+<div style="display: flex; align-items: center; gap: 12px"><h1 style="margin: 0; font-size: 28px; font-weight: 700; font-stretch: 75%; line-height: 1.1">Till</h1>
+<sc-if value="{{back}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{toItems}}" style="height: 44px; padding: 0 14px; border: 1px solid #b8c1bd; border-radius: 6px; background: #ffffff; font: inherit; font-weight: 500; color: #1b5440; cursor: pointer">Add more items</button></sc-if></div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px">
+<div style="padding: 6px 10px; border-radius: 6px; background: #f7ebc8; color: #6b4d0f; font-weight: 500">US$1 = ZiG 26.00 today</div>
+<button type="button" onClick="{{toggleNet}}" style="min-height: 32px; padding: 6px 10px; border: 0; border-radius: 6px; font: inherit; font-weight: 500; background: {{netBg}}; color: {{netInk}}; cursor: pointer">{{netText}}</button>
+</div>
+</div>
+
+<div style="flex: 1; display: flex; flex-wrap: wrap; align-items: stretch; gap: 16px; padding: 0 20px 20px">
+
+<sc-if value="{{showItems}}" hint-placeholder-val="{{ true }}">
+<div style="flex: 999 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; gap: 8px">
+<label style="flex: 1; min-width: 0; display: block"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Search items</span>
+<input type="search" value="{{q}}" onChange="{{search}}" placeholder="Search name or SKU" style="width: 100%; height: 52px; box-sizing: border-box; padding: 0 16px; border: 1px solid #b8c1bd; border-radius: 8px; background: #ffffff; font: inherit; font-size: 17px; color: #1c2422"></label>
+<button type="button" style="height: 52px; padding: 0 16px; border: 1px solid #b8c1bd; border-radius: 8px; background: #ffffff; font: inherit; font-weight: 500; color: #26302d; display: flex; align-items: center; gap: 8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 5v14M8 5v14M12 5v14M15 5v14M20 5v14"></path></svg>Scan</button>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px">
+<sc-for list="{{found}}" as="p" hint-placeholder-count="12">
+<button type="button" onClick="{{p.add}}" style="min-height: 83px; padding: 10px 12px; border: 1px solid #d7ddda; border-radius: 10px; background: #ffffff; font: inherit; color: #1c2422; text-align: left; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; cursor: pointer">
+<span style="font-weight: 600; line-height: 1.25">{{p.name}}</span>
+<span style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 8px; width: 100%"><span style="font-size: 17px; font-weight: 700; color: #1b5440">{{p.priceText}}</span><span style="font-size: 13px; color: {{p.stockInk}}">{{p.stockText}}</span></span>
+</button>
+</sc-for>
+</div>
+<sc-if value="{{none}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 32px 16px; text-align: center; border-radius: 10px; background: #ffffff; color: #4a5853">No item matches. Check the spelling, or try the SKU.</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{showSale}}" hint-placeholder-val="{{ true }}">
+<div style="flex: 1 1 340px; min-width: 0; box-sizing: border-box; background: #ffffff; border: 1px solid #d7ddda; border-radius: 12px; display: flex; flex-direction: column">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid #d7ddda">
+<div><div style="font-weight: 600">Walk-in customer</div><div style="font-size: 13px; color: #4a5853">New sale</div></div>
+<button type="button" style="height: 44px; padding: 0 14px; border: 1px solid #d7ddda; border-radius: 6px; background: #ffffff; font: inherit; font-size: 14px; font-weight: 500; color: #26302d">Choose customer</button>
+</div>
+
+<div style="flex: 1; display: flex; flex-direction: column">
+<sc-for list="{{cart}}" as="l" hint-placeholder-count="5">
+<div style="padding: 10px 12px 10px 16px; border-bottom: 1px solid #edefea; display: flex; flex-direction: column; gap: 6px; background: {{l.bg}}">
+<div style="display: flex; justify-content: space-between; gap: 12px"><span style="font-weight: 600">{{l.name}}<span style="display: block; font-size: 13px; font-weight: 400; color: #4a5853">{{l.unitText}}</span></span><span style="font-weight: 600; white-space: nowrap">{{l.totalText}}</span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px">
+<div style="display: flex; align-items: center; gap: 4px">
+<button type="button" onClick="{{l.less}}" aria-label="Less" style="width: 44px; height: 44px; border: 1px solid #d7ddda; border-radius: 6px; background: #ffffff; font: inherit; font-size: 20px; color: #26302d; cursor: pointer">−</button>
+<input aria-label="Quantity" inputmode="decimal" value="{{l.qtyText}}" onChange="{{l.type}}" style="width: 56px; height: 44px; box-sizing: border-box; border: 1px solid #d7ddda; border-radius: 6px; text-align: center; font: inherit; font-size: 16px; font-weight: 600; color: #1c2422; background: #ffffff">
+<button type="button" onClick="{{l.more}}" aria-label="More" style="width: 44px; height: 44px; border: 1px solid #d7ddda; border-radius: 6px; background: #ffffff; font: inherit; font-size: 20px; color: #26302d; cursor: pointer">+</button>
+</div>
+<button type="button" onClick="{{l.open}}" style="height: 44px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-size: 14px; font-weight: 500; color: #1b5440; cursor: pointer">{{l.discText}}</button>
+</div>
+<sc-if value="{{l.isOpen}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px">
+<sc-for list="{{l.offers}}" as="o" hint-placeholder-count="4">
+<button type="button" onClick="{{o.pick}}" style="min-width: 48px; height: 44px; padding: 0 12px; border: 1px solid {{o.line}}; border-radius: 6px; background: {{o.bg}}; color: {{o.ink}}; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer">{{o.text}}</button>
+</sc-for>
+<button type="button" style="height: 44px; padding: 0 12px; border: 1px solid #d7ddda; border-radius: 6px; background: #f6f7f4; color: #4a5853; font: inherit; font-size: 14px">More: ask manager</button>
+</div>
+</sc-if>
+<sc-if value="{{l.warn}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 8px 10px; border-radius: 6px; background: #fff7ed; color: #9a3412; font-size: 14px; font-weight: 500">{{l.warnText}}</div>
+</sc-if>
+</div>
+</sc-for>
+<sc-if value="{{empty}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 48px 16px; text-align: center; color: #4a5853">Tap an item to start a sale.</div>
+</sc-if>
+</div>
+
+<div style="position: sticky; bottom: 0; padding: 12px 16px 16px; border-top: 1px solid #d7ddda; border-radius: 0 0 12px 12px; background: #ffffff; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; font-size: 14px; color: #4a5853"><span>Discount</span><span>{{discTotal}}</span></div>
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px"><span style="font-size: 30px; font-weight: 700; font-stretch: 75%">{{totalText}}</span><span style="color: #4a5853">{{zigText}}</span></div>
+<div style="display: flex; gap: 8px">
+<button type="button" onClick="{{clear}}" style="height: 56px; padding: 0 18px; border: 1px solid #d7ddda; border-radius: 8px; background: #ffffff; font: inherit; font-weight: 600; color: #26302d; cursor: pointer">Clear</button>
+<a href="payment.html" style="flex: 1; height: 56px; border-radius: 8px; background: #23664e; color: #ffffff; font-size: 19px; font-weight: 700; text-decoration: none; display: grid; place-items: center">Take payment</a>
+</div>
+</div>
+</div>
+</sc-if>
+
+</div>
+<sc-if value="{{bar}}" hint-placeholder-val="{{ false }}">
+<div style="position: sticky; bottom: 0; padding: 10px 16px 14px; background: #ffffff; border-top: 1px solid #d7ddda; display: flex; align-items: center; justify-content: space-between; gap: 12px">
+<div><div style="font-size: 24px; font-weight: 700; font-stretch: 75%; line-height: 1.1">{{totalText}}</div><div style="font-size: 13px; color: #4a5853">{{countText}}</div></div>
+<button type="button" onClick="{{toSale}}" style="height: 52px; padding: 0 24px; border: 0; border-radius: 8px; background: #23664e; color: #ffffff; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer">See sale</button>
+</div>
+</sc-if>
+</div>
+</div>
+</template>
+<script src="mini.js"></script>
+<script>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.items = [
+      ['cem', 'Cement 42.5N, 50 kg', 12, 'bag', 38, ''],
+      ['ibr', 'IBR Roof Nails', 4, 'kg', 6, 'PM-0310'],
+      ['gas', 'Gas Pipe', 2, 'm', 30, 'PM-0264'],
+      ['wire', 'Reinforcement tying wire', 2, 'roll', 14, 'PM-0448'],
+      ['cn3', 'Concrete Nails 3", 1 kg', 4.5, 'pack', 0, 'PM-0188'],
+      ['cn4', 'Concrete Nails 4", 1 kg', 5, 'pack', 1, 'PM-0189'],
+      ['glue', 'PVC Solvent Cement 250 g', 5, 'tin', 12, 'PM-0432'],
+      ['dry', 'Drycast Waterproofing', 3, 'pack', 5, 'PM-0230'],
+      ['drill', 'Self Drill Nail 6.3 × 25', 6, 'box', 9, 'PM-0471'],
+      ['bulb', '13W Bulb Pin', 1, 'each', 36, 'PM-0016'],
+      ['sock', '13mm Socket', 2, 'each', 4, 'PM-0011'],
+      ['span', '17mm Spanner (O&C)', 3, 'each', 6, 'PM-0025'],
+      ['tap', '20pcs Tap & Die Set', 20, 'set', 5, 'PM-0034'],
+      ['pull', '2 Jaw Bearing Puller', 10, 'each', 4, 'PM-0029'],
+      ['feel', '13pcs Feeler Gauge', 3, 'set', 8, 'PM-0015'],
+      ['fuse', '121 Fuse Set Small', 10, 'set', 3, 'PM-0005'],
+      ['asb', 'Asbestos Nail', 5, 'pack', 10, 'PM-0092'],
+      ['s16', '16mm Socket', 2, 'each', 5, 'PM-0022'],
+      ['s12', '12mm Socket', 2, 'each', 11, 'PM-0006'],
+      ['sol', '20amp Solar Controller', 6, 'each', 2, 'PM-0032']
+    ].map(a => ({ id: a[0], name: a[1], price: a[2], unit: a[3], stock: a[4], sku: a[5] }));
+    this.state = { w: window.innerWidth, view: props.view || 'items', q: '', open: 'cem', net: null,
+      cart: [['cem', '5', 5], ['gas', '2.5', 0], ['ibr', '1.5', 0], ['wire', '2', 0], ['cn3', '1', 0]].map(a => ({ id: a[0], qty: a[1], disc: a[2] })) };
+    this.onSize = () => this.setState({ w: window.innerWidth });
+  }
+  componentDidMount() { window.addEventListener('resize', this.onSize); this.onSize(); }
+  componentWillUnmount() { window.removeEventListener('resize', this.onSize); }
+  patch(id, f) { this.setState(s => ({ cart: s.cart.map(l => l.id === id ? { ...l, ...f(l) } : l) })); }
+  step(id, d) {
+    this.setState(s => ({ cart: s.cart.map(l => l.id === id ? { ...l, qty: String(Math.round(((parseFloat(l.qty) || 0) + d) * 1000) / 1000) } : l).filter(l => l.id !== id || parseFloat(l.qty) > 0) }));
+  }
+  add(id) {
+    if (this.state.cart.some(l => l.id === id)) this.step(id, 1);
+    else this.setState(s => ({ cart: [...s.cart, { id, qty: '1', disc: 0 }], open: null }));
+  }
+  renderVals() {
+    const s = this.state, r2 = n => Math.round(n * 100 + 1e-7) / 100;
+    const m = n => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const wide = this.props.mode ? this.props.mode === 'laptop' : s.w >= 1100;
+    const phone = this.props.mode ? this.props.mode === 'phone' : s.w < 700;
+    const off = s.net ?? this.props.offline ?? false;
+    const q = s.q.trim().toLowerCase();
+    let total = 0, disc = 0;
+    const cart = s.cart.map(l => {
+      const p = this.items.find(i => i.id === l.id), n = parseFloat(l.qty) || 0;
+      const gross = r2(n * p.price), net = r2(gross * (1 - l.disc / 100));
+      total += net; disc += gross - net;
+      const left = Math.round((p.stock - n) * 1000) / 1000;
+      return { name: p.name, qtyText: l.qty, unitText: 'US$' + m(p.price) + (p.unit === 'each' ? ' each' : ' a ' + p.unit), totalText: 'US$' + m(net),
+        discText: l.disc ? l.disc + '% off' : 'Discount', isOpen: s.open === l.id, bg: s.open === l.id ? '#f6f7f4' : '#ffffff',
+        warn: left < 0, warnText: (p.stock <= 0 ? 'None in stock.' : 'Only ' + p.stock + ' ' + p.unit + ' in stock.') + ' This sale takes it to ' + String(left).replace('-', '−') + '.',
+        less: () => this.step(l.id, -1), more: () => this.step(l.id, 1),
+        type: e => { const v = e.target.value.replace(/[^0-9.]/g, ''); this.patch(l.id, () => ({ qty: v })); },
+        open: () => this.setState({ open: s.open === l.id ? null : l.id }),
+        offers: [0, 2, 5].map(d => ({ text: d + '%', pick: () => this.patch(l.id, () => ({ disc: d })),
+          bg: d === l.disc ? '#23664e' : '#ffffff', ink: d === l.disc ? '#ffffff' : '#26302d', line: d === l.disc ? '#23664e' : '#d7ddda' })) };
+    });
+    const found = this.items.filter(p => !q || (p.name + ' ' + p.sku).toLowerCase().includes(q)).map(p => ({ name: p.name,
+      priceText: 'US$' + m(p.price), stockText: p.stock > 0 ? p.stock + (p.unit === 'kg' || p.unit === 'm' ? ' ' + p.unit : '') + ' left' : 'None left', stockInk: p.stock > 2 ? '#4a5853' : '#9a3412', add: () => this.add(p.id) }));
+    return { wide, narrow: !wide, showItems: !phone || s.view === 'items', showSale: !phone || s.view === 'sale', bar: phone && s.view === 'items', back: phone && s.view === 'sale',
+      toSale: () => this.setState({ view: 'sale' }), toItems: () => this.setState({ view: 'items' }), countText: cart.length + (cart.length === 1 ? ' item' : ' items'), q: s.q, search: e => this.setState({ q: e.target.value }), found, none: !found.length, cart, empty: !cart.length,
+      totalText: 'US$' + m(r2(total)), zigText: 'or ZiG ' + m(r2(total * 26)), discTotal: disc ? '−US$' + m(r2(disc)) : 'US$0.00',
+      clear: () => this.setState({ cart: [], open: null }), toggleNet: () => this.setState({ net: !off }),
+      netText: off ? 'No internet, 3 sales waiting' : 'Online, all sales sent', netBg: off ? '#fff7ed' : '#dcebe3', netInk: off ? '#9a3412' : '#0f3326' };
+  }
+}
+mount(Component);
+</script>
+</body>
+</html>

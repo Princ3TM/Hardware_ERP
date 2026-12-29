@@ -1,10 +1,9 @@
-html{overflow-x:clip}
-.mock::-webkit-scrollbar{display:none}
-.mock{scrollbar-width:none;display:flex;align-items:center;gap:4px;overflow-x:auto;padding:4px 12px;background:#d9a21b;color:#1c2422;font:500 14px/1.3 Archivo,system-ui,sans-serif}
+.mock{display:flex;align-items:center;gap:4px;overflow-x:auto;padding:4px 12px;background:#fbbf24;color:#22201c;font:500 14px/1.3 system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif}
 .mock b{padding-right:8px;font-weight:700;white-space:nowrap}
-.mock a,.mock a:hover{flex:none;display:flex;align-items:center;min-height:40px;padding:0 10px;border-radius:6px;color:#1c2422;text-decoration:none}
-.mock a:hover{background:#ebc45e}
-.mock a[aria-current]{background:#1c2422;color:#fff}
-#note{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;padding:14px 18px;border-radius:8px;background:#1c2422;color:#fff;font:500 15px/1.4 Archivo,system-ui,sans-serif}
+.mock a,.mock a:hover{flex:none;display:flex;align-items:center;min-height:40px;padding:0 10px;border-radius:6px;color:#22201c;text-decoration:none}
+.mock a:hover{background:#fcd34d}
+.mock{scrollbar-width:none}.mock::-webkit-scrollbar{display:none}
+html{overflow-x:clip}
+#note{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;padding:14px 18px;border-radius:8px;background:#22201c;color:#fff;font:500 15px/1.4 system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif}
 #note[hidden]{display:none}
-a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #2f7a5e;outline-offset:2px}
+a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #2f8a55;outline-offset:2px}

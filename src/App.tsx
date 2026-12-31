@@ -18,9 +18,10 @@ import { Approve } from './screens/Approve';
 import { MyLogin } from './screens/People';
 import { PointToEdit, Texts } from './screens/Texts';
 import { OpenTill } from './screens/Till';
+import { Bell } from './screens/Reports';
 import { Collections, Laybys } from './screens/Yard';
 import type { BillOfQuantities, CurrencyCode, NavTab, SaleItem, TradeDocument } from './types';
-import { calcBoqItemEffectiveQty, formatShopRateSummary, getTotalStock } from './utils/format';
+import { calcBoqItemEffectiveQty, formatShopRateSummary, isLow } from './utils/format';
 import { applyBrandColor, applyTab, applyUiCustomisation, loadDevicePrefs } from './utils/theme';
 
 /** the till, stock and customers open at once. The rest is fetched when first opened, so the app starts quickly on a slow line */
@@ -156,7 +157,7 @@ export const App: React.FC = () => {
 
   if (store.stage !== 'ready') return <><Gate store={store} key={store.stage} />{toast && <div className="toast" role="status">{toast}</div>}</>;
 
-  const lowStockCount = store.products.filter((p) => (!p.kind || p.kind === 'stock') && getTotalStock(p) <= p.reorderLevel).length;
+  const lowStockCount = store.products.filter(isLow).length;
   const toTill = (items: SaleItem[]) => { const m = new Map<string, SaleItem>(); for (const i of items) { const o = m.get(i.productId); m.set(i.productId, o ? { ...o, qty: o.qty + i.qty, lineTotal: Math.round((o.qty + i.qty) * o.unitPrice * 100) / 100 } : i); } setQuote(undefined); setCart([...m.values()]); selectTab('pos'); };
   const handleSendBoqToPos = (boq: BillOfQuantities) => toTill(boq.sections.flatMap((sec) => sec.items.map((it) => { const p = store.products.find((x) => x.id === it.productId); const qty = Math.ceil(calcBoqItemEffectiveQty(it)); return { productId: p?.id || it.id, sku: p?.sku || 'BOQ-ITEM', name: p?.name || it.description, category: p?.category || 'Other', unit: it.unit, qty, discountPct: 0, unitPrice: it.unitRate, costPrice: 0, lineTotal: Math.round(qty * it.unitRate * 100) / 100, auto: !!p && it.unitRate === p.sellingPrice, kind: p?.kind || (p ? 'stock' : 'free') }; })));
   const handleLoadQuoteToPos = (d: TradeDocument) => { setQuote({ id: d.id, customerName: d.customerName, contractorId: d.contractorId, branch: d.branch }); setCart(d.items.map((it) => ({ productId: it.productId || it.name, sku: it.sku || '', name: it.name, category: '', unit: it.unit, qty: it.qty, discountPct: it.discountPct || 0, unitPrice: it.unitPrice, costPrice: 0, lineTotal: it.lineTotal, kind: store.products.find((p) => p.id === it.productId)?.kind }))); selectTab('pos'); };
@@ -195,6 +196,7 @@ export const App: React.FC = () => {
             {activeTab !== 'pos' && may('pos') && <button type="button" className="btn btn-primary btn-sm hide-phone" onClick={() => selectTab('pos')}><Plus size={13} /> Sale</button>}
             <div className="currency-switch" title="Show money in">{s.currencies.filter((c) => c.active && (c.code === 'USD' || s.rates[c.code])).map((c) => <button key={c.code} type="button" aria-pressed={displayCurrency === c.code} className={`currency-btn ${displayCurrency === c.code ? 'active' : ''}`} onClick={() => setDisplayCurrency(c.code)}>{c.code === 'USD' ? 'US$' : c.name}</button>)}</div>
             {PRACTICE && <select className="select" aria-label="Practise as" style={{ width: 'auto' }} value={store.person?.id} onChange={(e) => { practiceTools().become(e.target.value); void store.signedIn(); }}>{practiceTools().PEOPLE.map((p) => <option key={p.id} value={p.id}>{p.name}, {p.role}</option>)}{!practiceTools().PEOPLE.some((p) => p.id === store.person?.id) && <option value={store.person?.id}>{store.userName}</option>}</select>}
+            {store.loaded && <Bell />}
             <button type="button" className="btn btn-sm" onClick={() => setMine(true)}><UserCheck size={13} /> {store.userName || 'Me'}</button>
             <button type="button" className="btn btn-sm" onClick={() => void store.leave()} aria-label="Sign out"><LogOut size={13} /></button>
           </div>

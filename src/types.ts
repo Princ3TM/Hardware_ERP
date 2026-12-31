@@ -273,6 +273,8 @@ export interface Collection { id: string; collectionNumber: string; at: string; 
 export interface Layby { id: string; laybyNumber: string; date: string; dueDate: string; branch: string; customerName: string; customerPhone: string; total: number; paid: number; balance: number; status: string; invoiceNumber?: string; items: SaleItem[]; payments: { no: string; date: string; method: string; currency: string; amount: number; baseUsd: number }[] }
 export interface Builder { id: string; no?: string; name: string; phone?: string; ratePct: number; active?: boolean; balance: number; earned: number }
 
+/** a report or an alert that is sent by itself */
+export interface ReportPlan { id: string; no?: string; name: string; size: 'simple' | 'executive' | 'comprehensive' | 'stock'; freq: 'now' | 'daily' | 'weekly' | 'monthly'; at?: string; days?: number[]; dow?: number; dom?: number; branch?: string; channels: string[]; people: string[]; emails?: string[]; phone?: string; profit?: boolean; parts?: string[]; note?: string; active: boolean; next?: string; lastAt?: string; lastState?: string; lastProblem?: string }
 export interface Supplier {
   id: string;
   no?: string;

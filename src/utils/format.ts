@@ -204,3 +204,6 @@ export function buildDocWhatsAppUrl(
   const phone = normalizeWhatsAppPhone(doc.customerPhone);
   return `https://wa.me/${phone}?text=${encodeURIComponent(lines.join('\n'))}`;
 }
+
+/** at or below the alert level the shop set. No level, no warning */
+export const isLow = (p: Product): boolean => (!p.kind || p.kind === 'stock') && p.reorderLevel > 0 && getTotalStock(p) <= p.reorderLevel;

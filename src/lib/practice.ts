@@ -22,7 +22,8 @@ async function as(id: string, fn: string, p: Record<string, unknown>) {
     return await db.transaction(async (t) => { await t.query("select set_config('request.uid', $1, true)", [id]); await t.exec('set local role authenticated'); return (await t.query<{ r: any }>('select public.bf($1, $2) r', [fn, JSON.stringify(p)])).rows[0].r; });
   } catch (e) { const x = e as Error & { code?: string; detail?: string }; let d: unknown = x.detail; try { d = JSON.parse(x.detail || 'null'); } catch { /* text */ } throw new RuleError(x.message, x.code || '', d); }
 }
-export const run = (fn: string, p: Record<string, unknown>) => as(who, fn, p);
+let ticked = 0; // the real system's clock looks every five minutes. Here it looks every half minute while the page is open
+export const run = async (fn: string, p: Record<string, unknown>) => { if (fn === 'sync' && Date.now() - ticked > 30000) { ticked = Date.now(); await db.exec('select app.report_tick()').catch(() => 0); } return as(who, fn, p); };
 const svc = async (fn: string, p: unknown) => (await db.query<{ r: any }>('select public.bf_staff($1,$2) r', [fn, JSON.stringify(p)])).rows[0].r;
 
 export async function current(): Promise<Person | null> { if (!who) return null; const r = (await db.query<{ email: string }>('select email from auth.users where id=$1', [who])).rows[0]; return r ? { id: who, name: '', email: r.email } : null; }
@@ -90,5 +91,6 @@ async function sample() {
   await o('product', { name: 'Slab starter kit', sku: 'KIT-1', category: 'Kits', unit: 'kit', kind: 'kit', sellingPrice: 150, parts: [{ productId: it[0].id, qty: 10 }, { productId: it[5].id, qty: 6 }, { productId: it[6].id, qty: 1 }] }); const bld = (await o('builder', { name: 'Builder Tino', phone: '0772 555 000', ratePct: 2 })).id;
   await o('sale', { source: 'till', branch: 'Main Yard', customerName: 'Mrs Moyo', customerPhone: '+44 7000 000000', ownerPhone: '+44 7000 000000', collectLater: true, builderId: bld, items: [{ productId: it[0].id, qty: 30 }, { productId: it[4].id, qty: 6 }], payments: [{ method: 'Bank Transfer', amount: 375 }] });
   await o('layby', { branch: 'Main Yard', customerName: 'Mr Ncube', customerPhone: '0772 444 000', items: [{ productId: it[7].id, qty: 40 }], method: 'EcoCash / Mobile', amount: 80 });
+  const people = (await o('report_people')) as { id: string; name: string }[]; const mine = people.filter((x) => x.name === 'Tapiwa').map((x) => x.id); await o('report_plan', { name: 'Daily report', size: 'executive', freq: 'daily', at: '18:00', days: [1, 2, 3, 4, 5, 6], channels: ['email', 'app'], people: mine }); await o('report_plan', { name: 'Low stock', size: 'stock', freq: 'now', channels: ['app'], people: mine });
   await o('employee', { employeeCode: 'EMP-001', fullName: 'Rudo M', position: 'Till operator', branch: 'Main Yard', basicSalary: 280, allowances: 40 }); await o('employee', { employeeCode: 'EMP-002', fullName: 'Simba K', position: 'Yard hand', branch: 'Main Yard', basicSalary: 220, allowances: 30 });
 }

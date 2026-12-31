@@ -17,7 +17,8 @@ export async function readFile(file: File, say: (t: string) => void): Promise<st
 async function ocr(src: File | HTMLCanvasElement, say: (t: string) => void) {
   say('Getting ready to read the photo…'); const T = await import('tesseract.js');
   const at = (p: string) => new URL(p, document.baseURI).href;
-  const r = await T.recognize(src, 'eng', { workerPath: at('ocr/worker.min.js'), corePath: at('ocr'), langPath: at('ocr'), workerBlobURL: false, logger: (m) => { if (m.status === 'recognizing text') say(`Reading the photo… ${Math.round((m.progress || 0) * 100)}%`); } }); return r.data.text;
+  const w = await fetch(at('ocr/eng.wasm')); if (!w.ok) throw new Error('The photo reader did not load. Check the internet'); const eng = { code: 'eng', data: new Uint8Array(await w.arrayBuffer()) }; // the word list, under a name every web host will serve
+  const r = await T.recognize(src, [eng] as unknown as string, { workerPath: at('ocr/worker.min.js'), corePath: at('ocr'), workerBlobURL: false, logger: (m) => { if (m.status === 'recognizing text') say(`Reading the photo… ${Math.round((m.progress || 0) * 100)}%`); } }); return r.data.text;
 }
 
 const words = (s: string) => s.toLowerCase().replace(/(\d)\s*(kg|mm|m|l|ml|g|w|cm)\b/g, '$1$2').replace(/[^a-z0-9.]+/g, ' ').split(/\s+/).filter((w) => (w.length > 1 || /\d/.test(w)) && !['the', 'and', 'for', 'with', 'pcs', 'qty', 'each', 'of'].includes(w)).map((w) => w.replace(/s$/, ''));

@@ -31,7 +31,7 @@ export function useErpStore(notify: (m: string) => void) {
   const [queued, setQueued] = useState<Q.Waiting[]>([]);
   const [asking, setAsking] = useState<Asking | null>(null);
   const [needTill, setNeedTill] = useState(false);
-  const live = useRef({ org: '', user: '', snap: blank, busy: null as Promise<void> | null }); live.current.snap = snap; live.current.user = person?.id || '';
+  const live = useRef({ org: '', user: '', snap: blank, busy: null as Promise<void> | null, next: null as Promise<void> | null, waiting: 0 }); live.current.snap = snap; live.current.user = person?.id || '';
   const say = useRef(notify); say.current = notify;
   const cacheKey = (o = live.current.org) => `snap:${live.current.user}:${o}`;
 
@@ -44,7 +44,7 @@ export function useErpStore(notify: (m: string) => void) {
     live.current.snap = next; setSnap(next); setTexts(next.org.texts); void Q.keep(cacheKey(org), next);
   }, []);
   const refresh = useCallback((full = false): Promise<void> => {
-    const org = live.current.org; if (!org || !isOnline()) return Promise.resolve(); if (live.current.busy && !full) return live.current.busy;
+    const org = live.current.org; if (!org || !isOnline()) return Promise.resolve(); if (live.current.busy && !full) return (live.current.next ??= live.current.busy.then(() => { live.current.next = null; return refresh(); })); // that one may have started before the change it must show
     const job = (async () => {
       try {
         const old = live.current.snap; const fresh = full || !old.rev; let r = await call('sync', { org, since: fresh ? 0 : old.rev }); let whole = fresh;
@@ -72,7 +72,7 @@ export function useErpStore(notify: (m: string) => void) {
   }, [openOrg]);
 
   useEffect(() => { void loadMe(); if (PRACTICE) return; const { data } = supabase().auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') { setRecovering(true); setStage('password'); } if (ev === 'SIGNED_OUT') { live.current.org = ''; setSnap(blank); setStage('signin'); } }); return () => data.subscription.unsubscribe(); }, [loadMe]);
-  useEffect(() => { const go = () => { const v = isOnline(); setOnline(v); if (v && live.current.org) void Q.flush(live.current.org, live.current.user).then(() => refresh()); }; const a = watchNet(go); const b = Q.watchQueue(() => { void Q.waiting(live.current.org, live.current.user).then(setQueued); });
+  useEffect(() => { const go = () => { const v = isOnline(); setOnline(v); if (v && live.current.org) void Q.flush(live.current.org, live.current.user).then(() => refresh()); }; const a = watchNet(go); const b = Q.watchQueue(() => { void Q.waiting(live.current.org, live.current.user).then(async (w) => { const fewer = w.length < live.current.waiting; live.current.waiting = w.length; if (fewer) await refresh(); setQueued(await Q.waiting(live.current.org, live.current.user)); }); });
     const t = window.setInterval(() => { if (document.visibilityState !== 'visible' || !live.current.org) return; void Q.flush(live.current.org, live.current.user).then(() => refresh()); }, PRACTICE ? 20000 : 10000); const v = () => { if (document.visibilityState === 'visible') void refresh(); }; document.addEventListener('visibilitychange', v); return () => { a(); b(); clearInterval(t); document.removeEventListener('visibilitychange', v); }; }, [refresh]);
 
   // ---- doing things ----
@@ -97,12 +97,13 @@ export function useErpStore(notify: (m: string) => void) {
   const settings: ShopSettings = useMemo(() => { const o = snap.org; const rates = (o.rates || {}) as Record<string, number>; const second = (o.secondaryCurrency as string) || 'ZWG'; const s = { ...o, shopName: o.name || '', address: o.address || '', phone: o.phone || '', taxNumber: o.taxNumber || '', baseCurrency: 'USD', secondaryCurrency: second, rates, exchangeRate: N(rates[second]), currencies: o.currencies || [{ code: 'USD', name: 'US dollar', symbol: '$', active: true }], methods: o.methods || [], vatRegistered: !!o.vatRegistered, vatRateSaved: N(o.vatRate), vatRate: o.vatRegistered ? N(o.vatRate) : 0, branches: o.branches?.length ? o.branches : ['Main Yard'], bankAccounts: o.bankAccounts || [], showBank: o.showBank || {}, lockDate: o.lockDate || undefined } as unknown as ShopSettings; setMoneyRules(s.rates, s.currencies); return s; }, [snap.org]);
   const list = useCallback(<T,>(k: string) => (snap.recs[k] || []) as unknown as T[], [snap.recs]);
   const money = useMemo(() => [...snap.money].sort((a, b) => String(a.accountName).localeCompare(b.accountName)) as unknown as BankAccount[], [snap.money]);
-  const products = useMemo(() => { const off = new Map<string, number>(); for (const w of queued) if (w.fn === 'sale' && !w.problem) for (const i of w.p.items || []) { const k = `${i.productId}|${w.p.branch}`; off.set(k, (off.get(k) || 0) + N(i.qty)); }
-    return snap.products.map((p) => { let bs = p.branchStock as Record<string, number>; for (const b of Object.keys(bs)) { const d = off.get(`${p.id}|${b}`); if (d) bs = { ...bs, [b]: bs[b] - d }; } return { supplierName: '', ...p, costPrice: N(p.costPrice), branchStock: bs }; }).sort((a: any, b: any) => a.name.localeCompare(b.name)) as unknown as Product[]; }, [snap.products, queued]);
-  const sales = useMemo(() => [...queued.filter((w) => w.fn === 'sale' && w.show).map((w) => ({ ...w.show, id: w.id, waiting: true }) as Sale), ...list<Sale>('sale').map((s) => ({ ...s, costTotal: N(s.costTotal) }))].sort((a, b) => (b.at || b.date).localeCompare(a.at || a.date)), [list, queued]);
+  const pending = useMemo(() => { const has = new Set([...(snap.recs.sale || []), ...(snap.recs.shift || [])].map((r) => r.id)); return queued.filter((w) => !has.has(w.id)); }, [queued, snap.recs]); // one that has just arrived is not counted twice
+  const products = useMemo(() => { const off = new Map<string, number>(); for (const w of pending) if (w.fn === 'sale' && !w.problem) for (const i of w.p.items || []) { const k = `${i.productId}|${w.p.branch}`; off.set(k, (off.get(k) || 0) + N(i.qty)); }
+    return snap.products.map((p) => { let bs = p.branchStock as Record<string, number>; for (const b of Object.keys(bs)) { const d = off.get(`${p.id}|${b}`); if (d) bs = { ...bs, [b]: bs[b] - d }; } return { supplierName: '', ...p, costPrice: N(p.costPrice), branchStock: bs }; }).sort((a: any, b: any) => a.name.localeCompare(b.name)) as unknown as Product[]; }, [snap.products, pending]);
+  const sales = useMemo(() => [...pending.filter((w) => w.fn === 'sale' && w.show).map((w) => ({ ...w.show, id: w.id, waiting: true }) as Sale), ...list<Sale>('sale').map((s) => ({ ...s, costTotal: N(s.costTotal) }))].sort((a, b) => (b.at || b.date).localeCompare(a.at || a.date) || (b.invoiceNumber || '').localeCompare(a.invoiceNumber || '')), [list, pending]);
   const payments = list<PaymentRecord>('payment');
   const contractors = useMemo(() => list<Contractor>('contractor').map((c) => ({ ...c, payments: payments.filter((p) => p.partyId === c.id && p.direction === 'received' && p.status !== 'Cancelled').map((p) => ({ id: p.id, date: p.date, amount: p.amount, method: p.method, reference: p.reference || p.paymentNumber })) })).sort((a, b) => a.companyName.localeCompare(b.companyName)), [list, payments]);
-  const shifts = useMemo(() => { const own = queued.filter((w) => w.fn === 'shift_open' && w.show).map((w) => ({ ...w.show, id: w.id, waiting: true }) as TillShift); return [...own, ...list<TillShift>('shift')]; }, [list, queued]);
+  const shifts = useMemo(() => { const own = pending.filter((w) => w.fn === 'shift_open' && w.show).map((w) => ({ ...w.show, id: w.id, waiting: true }) as TillShift); return [...own, ...list<TillShift>('shift')]; }, [list, pending]);
   const myShift = useMemo(() => shifts.find((s) => s.status === 'Open' && (s.waiting || s.cashierId === snap.me.id)), [shifts, snap.me.id]);
   const activeOrg: Organization = useMemo(() => ({ id: activeOrgId, name: snap.org.name || '', members: (snap.org.members || []) as OrgMember[], roles: (snap.org.roles || []) as RoleDef[] }), [snap.org, activeOrgId]);
 
@@ -162,7 +163,7 @@ export function useErpStore(notify: (m: string) => void) {
   return {
     ...go, act, stage, recovering, passwordDone: () => { setRecovering(false); void loadMe(); }, signedIn: loadMe, person, me, userName: snap.me.name || me?.name || '', leave,
     organizations: me?.companies || [], pendingInvites: me?.invites || [], activeOrgId, setActiveOrgId: openOrg, activeOrg, settings, my: snap.me, perms, can, currentRole: snap.me.role, loaded: snap.rev > 0, from: snap.from,
-    online, queued, retryQueue: () => Q.flush(live.current.org, live.current.user, true), discardQueued: Q.discard, syncError, setSyncError, refresh, asking, needTill, setNeedTill, myShift,
+    online, queued, retryQueue: () => Q.flush(live.current.org, live.current.user, true).then(() => refresh()), discardQueued: Q.discard, syncError, setSyncError, refresh, asking, needTill, setNeedTill, myShift,
     products, sales, contractors, payments, shifts, boqs: list<BillOfQuantities>('boq'), suppliers: list<Supplier>('supplier'), purchaseOrders: list<PurchaseOrder>('po'), documents: list<TradeDocument>('document'), expenses: list<Expense>('expense'), journals: list<JournalEntry>('journal'), stockAdjustments: list<StockAdjustment>('adjustment'), activityLogs: list<ActivityLog>('activity'), employees: list<Employee>('employee'), payRuns: list<PayRun>('payRun'), bills: list<VendorBill>('bill'), creditNotes: list<CreditNote>('creditNote'), recurringTemplates: list<RecurringTemplate>('recurring'), bankAccounts: money, bankTransactions: list<BankTransaction>('bankTx'), stockTransfers: list<StockTransfer>('stockTransfer'), chartAccounts: snap.accounts as unknown as ChartAccount[], attendance: list<AttendanceRecord>('attendance'), staffAdvances: list<StaffAdvance>('advance'), hqCash: list<HqCash>('hqCash'), files: list<KeptFile>('file'), calculators: list<Calculator>('calculator'),
     recordSale, voidOrReturnSale, openShift,
   };

@@ -1,4 +1,4 @@
-// Ported from PrinceBooks theme.ts — OKLCH logo colour extraction with WCAG contrast guarantee
+// OKLCH logo colour extraction with WCAG contrast guarantee
 export type ThemeColors = {
   primary: string;
   primaryHover: string;
@@ -163,6 +163,18 @@ export async function processShopLogo(
   return { logoDataUrl, extractedHex };
 }
 
+/** a square 64 px icon for the browser tab */
+export async function processFavicon(file: File): Promise<string> {
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('Use a PNG or JPG picture');
+  const bmp = await createImageBitmap(file); const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d')!; g.imageSmoothingQuality = 'high';
+  const k = Math.min(64 / bmp.width, 64 / bmp.height); g.drawImage(bmp, (64 - bmp.width * k) / 2, (64 - bmp.height * k) / 2, bmp.width * k, bmp.height * k); return cv.toDataURL('image/png');
+}
+/** the browser tab: the company's own name and icon */
+export function applyTab(name: string, icon?: string, page?: string) {
+  document.title = [page, name || 'BuildForge'].filter(Boolean).join(' · ');
+  const l = document.querySelector<HTMLLinkElement>('link[rel="icon"]'); const href = icon || './icon-192.svg'; if (l && l.getAttribute('href') !== href) { l.type = icon ? 'image/png' : 'image/svg+xml'; l.href = href; }
+}
+
 export function applyBrandColor(hex?: string) {
   if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) return;
   const t = buildThemeFromHex(hex);
@@ -171,6 +183,8 @@ export function applyBrandColor(hex?: string) {
   root.style.setProperty('--accent-hover', t.primaryHover);
   root.style.setProperty('--accent-soft', t.soft);
   root.style.setProperty('--accent-border', t.border);
+  root.style.setProperty('--bg-sidebar', t.sidebar);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t.sidebar);
 }
 
 export interface DeviceDisplayPrefs {

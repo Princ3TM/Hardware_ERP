@@ -1,14 +1,28 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import fs from 'node:fs';
+import path from 'node:path';
+// @ts-ignore plain JavaScript
+import { textsBabel, textsList } from './texts-plugin.mjs';
 
-export default defineConfig({
-  plugins: [react()],
-  server: {
-    port: 5173,
-    host: 'localhost',
-  },
-  build: {
-    outDir: 'dist',
-    sourcemap: false,
-  },
+// Two builds. With the Supabase settings in .env it is the real system. Without them it is the practice company, which carries its own database.
+export default defineConfig(({ mode }) => {
+  const real = !!loadEnv(mode, process.cwd(), 'VITE_').VITE_SUPABASE_URL;
+  const lite = path.resolve('node_modules/@electric-sql/pglite/dist');
+  const parts: Record<string, string> = { 'pg/pglite.wasm': 'pglite.wasm', 'pg/initdb.wasm': 'initdb.wasm', 'pg/pglite-data.wasm': 'pglite.data' };
+  const practice: Plugin = {
+    name: 'practice', enforce: 'pre',
+    resolveId(id, from) { if (real && id === './practice' && from?.endsWith('db.ts')) return '\0none'; },
+    load(id) { if (id === '\0none') return 'export {}'; },
+    configureServer(s) { s.middlewares.use((q, r, n) => { const k = Object.keys(parts).find((x) => q.url?.split('?')[0].endsWith('/' + x)); if (!k) return n(); r.setHeader('Content-Type', 'application/wasm'); fs.createReadStream(path.join(lite, parts[k])).pipe(r); }); },
+    generateBundle(_, b) { if (real) return; for (const k of Object.keys(b)) if (/pglite|initdb/.test(k) && /\.(wasm|data)$/.test(k)) delete b[k]; for (const [k, f] of Object.entries(parts)) this.emitFile({ type: 'asset', fileName: k, source: fs.readFileSync(path.join(lite, f)) }); },
+  };
+  const stamp: Plugin = { name: 'offline-list', generateBundle: { order: 'post', handler(_, b) { const list = Object.keys(b).filter((f) => /\.(js|css|html|woff2|mjs)$/.test(f) && !/tesseract|pdf/.test(f)); this.emitFile({ type: 'asset', fileName: 'sw.js', source: fs.readFileSync('scripts/sw.js', 'utf8').replace('__FILES__', JSON.stringify(list)).replace('__BUILD__', Date.now().toString(36)) }); } } };
+  return {
+    base: './',
+    plugins: [practice, react({ babel: (id: string) => (/src\/(App|components\/|screens\/).*\.?tsx$/.test(id) ? { plugins: [[textsBabel, { from: path.resolve('src/lib/text.ts') }]] } : {}) }), textsList(), ...(real ? [stamp] : [])],
+    optimizeDeps: { exclude: ['@electric-sql/pglite'] },
+    build: { outDir: real ? 'dist' : 'dist-practice', target: 'es2022', chunkSizeWarningLimit: 2000 },
+    server: { port: 5173, host: 'localhost' },
+  };
 });

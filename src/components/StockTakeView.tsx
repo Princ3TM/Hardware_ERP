@@ -13,28 +13,13 @@ import type {
   StockAdjustment,
 } from '../types';
 import { formatMoney, getBranchStock } from '../utils/format';
+import { useErp } from '../lib/erp';
 import { ConfirmDialog } from './ConfirmDialog';
 
-interface StockTakeViewProps {
-  settings: ShopSettings;
-  displayCurrency: CurrencyCode;
-  products: Product[];
-  stockAdjustments: StockAdjustment[];
-  onPostStockTake: (params: {
-    branch: string;
-    entries: { product: Product; countedQty: number; reason: string }[];
-  }) => Promise<boolean>;
-  onNotify: (msg: string) => void;
-}
-
-export const StockTakeView: React.FC<StockTakeViewProps> = ({
-  settings,
-  displayCurrency,
-  products,
-  stockAdjustments,
-  onPostStockTake,
-  onNotify,
-}) => {
+export const StockTakeView: React.FC = () => {
+  const { store, s: settings, displayCurrency, notify: onNotify, can } = useErp();
+  const products = useMemo(() => store.products.filter((p) => !p.kind || p.kind === 'stock'), [store.products]);
+  const { stockAdjustments } = store;
   const money = (v: number) =>
     formatMoney(v, displayCurrency, settings.exchangeRate);
 
@@ -114,14 +99,7 @@ export const StockTakeView: React.FC<StockTakeViewProps> = ({
     setConfirmOpen(false);
     if (varianceEntries.length === 0) return;
     setPosting(true);
-    const ok = await onPostStockTake({
-      branch,
-      entries: varianceEntries.map((e) => ({
-        product: e.product,
-        countedQty: e.countedQty,
-        reason: e.reason,
-      })),
-    });
+    const ok = await store.countStock(branch, varianceEntries.map((e) => ({ productId: e.product.id, countedQty: e.countedQty, systemQty: e.sysQty, reason: e.reason })));
     setPosting(false);
     if (ok) {
       setCounts({});

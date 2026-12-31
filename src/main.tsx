@@ -1,10 +1,13 @@
-import { StrictMode } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { PRACTICE, startPractice } from './lib/db';
+import { HardwareLoader } from './components/HardwareLoader';
 import './index.css';
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>
-);
+const Start = () => {
+  const [ready, setReady] = useState(!PRACTICE); const [say, setSay] = useState('Opening BuildForge'); const [bad, setBad] = useState('');
+  useEffect(() => { if (PRACTICE) startPractice(setSay).then(() => setReady(true)).catch((e) => setBad((e as Error).message || 'The practice company could not start')); else if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('./sw.js').catch(() => 0); }, []);
+  return ready ? <App /> : <div className="gate">{bad ? <div className="gate-card"><h1>BuildForge could not open</h1><p>{bad}</p><button className="btn btn-primary" onClick={() => location.reload()}>Try again</button></div> : <HardwareLoader label={say} />}</div>;
+};
+createRoot(document.getElementById('root')!).render(PRACTICE ? <Start /> : <StrictMode><Start /></StrictMode>);

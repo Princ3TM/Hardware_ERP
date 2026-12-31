@@ -1,4 +1,7 @@
+import { DEFAULT_CATEGORIES } from '../types';
 import type {
+  BankPlace,
+  Currency,
   BillOfQuantities,
   BoqItem,
   BoqSection,
@@ -9,19 +12,23 @@ import type {
   TradeDocument,
 } from '../types';
 
-export function formatMoney(
-  usdAmount: number,
-  displayCurrency: CurrencyCode,
-  exchangeRate: number
-): string {
-  const value =
-    displayCurrency === 'ZWG' ? usdAmount * (exchangeRate || 1) : usdAmount;
-  const symbol = displayCurrency === 'ZWG' ? 'ZWG ' : '$';
-  return `${symbol}${value.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+let rates: Record<string, number> = {};
+let currencies: Currency[] = [];
+/** the company's own currencies and rates, set when its settings arrive */
+export function setMoneyRules(r: Record<string, number>, c: Currency[]) { rates = r || {}; currencies = c || []; }
+export const rateOf = (code: string) => (code === 'USD' ? 1 : Number(rates[code]) || 0);
+export const symbolOf = (code: string) => (code === 'USD' ? '$' : (currencies.find((c) => c.code === code)?.symbol || code) + ' ');
+export const currencyName = (code: string) => currencies.find((c) => c.code === code)?.name || (code === 'ZWG' ? 'ZiG' : code);
+const figures = (v: number) => (Object.is(v, -0) ? 0 : v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** an amount that is already in that currency */
+export const amountIn = (v: number, code: string) => (v < 0 ? '-' : '') + symbolOf(code) + figures(Math.abs(v));
+/** a US dollar amount, shown in the currency picked at the top */
+export function formatMoney(usdAmount: number, displayCurrency: CurrencyCode, exchangeRate?: number): string {
+  const r = rateOf(displayCurrency) || (displayCurrency === 'USD' ? 1 : exchangeRate || 0); const v = Number(usdAmount) || 0;
+  return r ? amountIn(v * r, displayCurrency) : amountIn(v, 'USD');
 }
+export const today = () => new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 10);
+export const daysAhead = (n: number) => new Date(Date.now() + n * 864e5 + 2 * 3600e3).toISOString().slice(0, 10);
 
 export function getTotalStock(product: Product): number {
   return Object.values(product.branchStock || {}).reduce(
@@ -83,18 +90,8 @@ export function calcBoqMarginPct(boq: BillOfQuantities): number {
   return Number((((revenue - cost) / revenue) * 100).toFixed(1));
 }
 
-export function generateDocNumber(prefix: string): string {
-  const year = new Date().getFullYear();
-  const suffix = String(Math.floor(100 + Math.random() * 900));
-  return `${prefix}-${year}-${suffix}`;
-}
-
 export function isVatEnabled(settings: ShopSettings): boolean {
-  return (settings.vatRegistered ?? true) && (Number(settings.vatRate) || 0) > 0;
-}
-
-export function getEffectiveVatRate(settings: ShopSettings): number {
-  return isVatEnabled(settings) ? Number(settings.vatRate) : 0;
+  return settings.vatRegistered && settings.vatRate > 0;
 }
 
 export function getActiveUnits(settings: ShopSettings): string[] {
@@ -109,11 +106,15 @@ export function getActiveUnits(settings: ShopSettings): string[] {
 }
 
 export function formatShopRateSummary(settings: ShopSettings): string {
-  const vatPart = isVatEnabled(settings) ? `VAT ${settings.vatRate}%` : 'Non-VAT';
-  return `1 ${settings.baseCurrency} = ${settings.exchangeRate} ${settings.secondaryCurrency} · ${vatPart}`;
+  const r = settings.currencies.filter((c) => c.active && c.code !== 'USD').map((c) => (settings.rates[c.code] ? `$1 = ${settings.rates[c.code]} ${c.name}` : `${c.name}: set the rate`));
+  return [...r, isVatEnabled(settings) ? `VAT ${settings.vatRate}%` : 'No VAT'].join(' · ');
 }
+/** every name used for a category or a unit, ready for a pick-list */
+export const categoriesOf = (products: Product[]) => Array.from(new Set([...DEFAULT_CATEGORIES, ...products.map((p) => p.category)])).filter(Boolean).sort();
+/** the owner's bank details, if this kind of paper should show them */
+export const bankLines = (s: ShopSettings, place: BankPlace) => (s.showBank[place] ? s.bankAccounts.filter((b) => b.number) : []).map((b) => [b.bank, b.branch, b.name, `Acc ${b.number}`, b.currency, b.swift && `SWIFT ${b.swift}`].filter(Boolean).join(', '));
 
-/** Normalize Zimbabwe (+263) or international phone for WhatsApp wa.me links (inspired by PrinceBooks) */
+/** Normalize Zimbabwe (+263) or international phone for WhatsApp wa.me links */
 export function normalizeWhatsAppPhone(phone?: string): string {
   const digits = (phone || '').replace(/\D/g, '');
   if (!digits) return '';
@@ -127,7 +128,7 @@ export function buildSaleWhatsAppUrl(
 ): string {
   const money = (v: number) =>
     formatMoney(v, displayCurrency, settings.exchangeRate);
-  const showVat = isVatEnabled(settings) && (sale.vatAmount || 0) > 0;
+  const showVat = (sale.vatAmount || 0) > 0;
   const lines = [
     `*${settings.shopName}*`,
     settings.address,
@@ -142,9 +143,11 @@ export function buildSaleWhatsAppUrl(
     ),
     '',
     `Subtotal: ${money(sale.subtotal)}`,
-    showVat ? `VAT (${settings.vatRate}%): ${money(sale.vatAmount)}` : '',
+    showVat ? `VAT (${sale.vatRate ?? settings.vatRate}%): ${money(sale.vatAmount)}` : '',
     `*TOTAL: ${money(sale.total)}*`,
     `Payment: ${sale.paymentMethod} (${sale.status})`,
+    sale.balanceDue ? `Still to pay: ${money(sale.balanceDue)}` : '',
+    ...bankLines(settings, sale.balanceDue ? 'invoice' : 'receipt').map((b) => `Bank: ${b}`),
     settings.returnsPolicy ? `\n${settings.returnsPolicy}` : '',
     settings.receiptFooter || 'Thank you for your business!',
   ].filter((x) => x !== undefined && x !== null && x !== '');
@@ -174,6 +177,7 @@ export function buildDocWhatsAppUrl(
         : `${l.qty} ${l.unit} × ${l.name}`
     ),
     doc.docType === 'quotation' ? `\n*TOTAL: ${money(doc.total)}*` : '',
+    ...(doc.docType === 'quotation' ? bankLines(settings, 'quote').map((b) => `Bank: ${b}`) : []),
   ].filter(Boolean);
   const phone = normalizeWhatsAppPhone(doc.customerPhone);
   return `https://wa.me/${phone}?text=${encodeURIComponent(lines.join('\n'))}`;

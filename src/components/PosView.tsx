@@ -14,51 +14,14 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import type {
-  Contractor,
-  CurrencyCode,
-  PaymentMethod,
-  Product,
-  Sale,
-  SaleItem,
-  ShopSettings,
-  SplitPaymentLine,
-  TradeDocument,
-  UserRole,
-} from '../types';
+import type { PaymentMethod, Product, Sale, SaleItem, SplitPaymentLine, TradeDocument } from '../types';
 import {
-  buildSaleWhatsAppUrl,
-  formatMoney,
-  generateDocNumber,
+  amountIn,
+  currencyName,
   getBranchStock,
 } from '../utils/format';
-
-interface PosViewProps {
-  settings: ShopSettings;
-  displayCurrency: CurrencyCode;
-  currentRole: UserRole;
-  products: Product[];
-  sales: Sale[];
-  contractors: Contractor[];
-  initialCart?: SaleItem[];
-  onClearInitialCart?: () => void;
-  onRecordSale: (
-    sale: Omit<Sale, 'ownerId' | 'orgId' | 'id'>,
-    stockAdjustments: { productId: string; branch: string; newQty: number }[],
-    contractorBalanceUpdate?: { contractorId: string; newBalance: number }
-  ) => Promise<boolean>;
-  onVoidOrReturnSale: (
-    sale: Sale,
-    mode: 'void' | 'return',
-    reason: string,
-    restock: boolean,
-    returnQtys?: Record<string, number>
-  ) => Promise<boolean>;
-  onCreateDeliveryNote: (
-    doc: Omit<TradeDocument, 'ownerId' | 'orgId' | 'id'>
-  ) => Promise<boolean>;
-  onNotify: (msg: string) => void;
-}
+import { useErp } from '../lib/erp';
+import { CustomItem, OpenTill, SaleReceipt, TillBar } from '../screens/Till';
 
 interface HeldCart {
   id: string;
@@ -69,63 +32,61 @@ interface HeldCart {
   heldAt: string;
 }
 
-export const PosView: React.FC<PosViewProps> = ({
-  settings,
-  displayCurrency,
-  currentRole,
-  products,
-  sales,
-  contractors,
-  initialCart,
-  onClearInitialCart,
-  onRecordSale,
-  onVoidOrReturnSale,
-  onCreateDeliveryNote,
-  onNotify,
-}) => {
-  const money = (v: number) =>
-    formatMoney(v, displayCurrency, settings.exchangeRate);
+const cents = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 
-  const [branch, setBranch] = useState(settings.branches[0] || 'Main Yard');
+export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string; customerName: string; contractorId?: string; branch: string }; onClearInitialCart?: () => void; receiptsOnly?: boolean }> = ({ initialCart, quote, onClearInitialCart, receiptsOnly }) => {
+  const { store, s: settings, can, money, notify: onNotify, displayCurrency } = useErp();
+  const { products, sales, contractors, myShift } = store;
+  const methods = settings.methods.filter((m) => m.active !== false && (m.currency === 'USD' || settings.rates[m.currency] > 0));
+  const label = (n: string) => (n === 'Cash (ZWG)' ? 'Cash (ZiG)' : n);
+
+  const [branch, setBranch] = useState(myShift?.branch || quote?.branch || settings.branches[0]);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [catalogDrawerOpen, setCatalogDrawerOpen] = useState(false);
   const [drawerSearch, setDrawerSearch] = useState('');
   const [drawerCat, setDrawerCat] = useState('All');
   const [cart, setCart] = useState<SaleItem[]>(() => initialCart || []);
-  const [heldCarts, setHeldCarts] = useState<HeldCart[]>([]);
+  const heldKey = `bf-held:${store.activeOrgId}:${store.my.id}`;
+  const [heldCarts, setHeld] = useState<HeldCart[]>(() => { try { return JSON.parse(localStorage.getItem(heldKey) || '[]'); } catch { return []; } });
+  const setHeldCarts = (f: HeldCart[] | ((p: HeldCart[]) => HeldCart[])) => setHeld((p) => { const n = typeof f === 'function' ? f(p) : f; try { localStorage.setItem(heldKey, JSON.stringify(n)); } catch { /* fine */ } return n; });
+  const [quoteId, setQuoteId] = useState<string | undefined>();
+  const [floatOpen, setFloatOpen] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [refundBy, setRefundBy] = useState('Cash (USD)');
+  const [changeBy, setChangeBy] = useState('Cash (USD)');
+  const [older, setOlder] = useState('');
+  const [found, setFound] = useState<Sale[] | null>(null);
   const [customerName, setCustomerName] = useState('Walk-in Cash Customer');
   const [contractorId, setContractorId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Cash (USD)');
   const [submitting, setSubmitting] = useState(false);
   const [receiptSale, setReceiptSale] = useState<Sale | null>(null);
 
-  // Split Payment & Exact Change Modal (from PrinceBooks)
+  // Split Payment & Exact Change Modal
   const [payModalOpen, setPayModalOpen] = useState(false);
   const [splitParts, setSplitParts] = useState<SplitPaymentLine[]>([]);
-  const [payWay, setPayWay] = useState<'Cash (USD)' | 'Cash (ZWG)' | 'EcoCash / Mobile' | 'Bank Transfer'>('Cash (USD)');
+  const [payWay, setPayWay] = useState('Cash (USD)');
   const [payAmt, setPayAmt] = useState('');
   const [payRef, setPayRef] = useState('');
 
-  // Returns & Voids Modal (from PrinceBooks)
+  // Returns & Voids Modal
   const [returnTarget, setReturnTarget] = useState<Sale | null>(null);
   const [returnQtys, setReturnQtys] = useState<Record<string, number>>({});
   const [returnReason, setReturnReason] = useState('');
   const [restockOnReturn, setRestockOnReturn] = useState(true);
 
-  const maxDiscountPct =
-    currentRole === 'owner'
-      ? 100
-      : currentRole === 'cashier'
-        ? settings.cashierMaxDiscount ?? 5
-        : settings.managerMaxDiscount ?? 20;
+  const maxDiscountPct = store.my.maxDiscount;
 
+  React.useEffect(() => { if (myShift) setBranch(myShift.branch); }, [myShift?.id]); // eslint-disable-line
   React.useEffect(() => {
     if (initialCart && initialCart.length > 0) {
       setCart(initialCart);
+      setQuoteId(quote?.id);
+      if (quote) { setCustomerName(quote.customerName); setContractorId(quote.contractorId || ''); if (!myShift) setBranch(quote.branch); }
       onClearInitialCart?.();
     }
-  }, [initialCart, onClearInitialCart]);
+  }, [initialCart]); // eslint-disable-line
 
   const categories = useMemo(() => {
     const set = new Set(products.map((p) => p.category));
@@ -194,10 +155,11 @@ export const PosView: React.FC<PosViewProps> = ({
     ...item,
     qty,
     discountPct: disc,
-    lineTotal: Number((qty * item.unitPrice * (1 - disc / 100)).toFixed(2)),
+    lineTotal: cents(qty * item.unitPrice * (1 - disc / 100)),
   });
 
   const addToCart = (prod: Product) => {
+    if (prod.kind !== 'service' && prod.kind !== 'deposit') { const left = getBranchStock(prod, branch) - (cart.find((x) => x.productId === prod.id)?.qty || 0); if (left <= 0) onNotify(`${prod.name}: the system shows none left at ${branch}. Check the shelf.`); }
     setCart((prev) => {
       const existing = prev.find((x) => x.productId === prod.id);
       if (existing) {
@@ -217,8 +179,9 @@ export const PosView: React.FC<PosViewProps> = ({
           unit: prod.unit,
           qty: 1,
           discountPct: 0,
+          kind: prod.kind,
           unitPrice: prod.sellingPrice,
-          costPrice: prod.costPrice,
+          costPrice: 0,
           lineTotal: prod.sellingPrice,
         },
       ];
@@ -241,12 +204,7 @@ export const PosView: React.FC<PosViewProps> = ({
 
   const updateCartDiscount = (productId: string, rawDisc: number) => {
     const disc = Math.max(0, Math.min(100, rawDisc));
-    if (disc > maxDiscountPct) {
-      onNotify(
-        `Discount limit for ${currentRole} is ${maxDiscountPct}%. Ask a manager to approve larger discounts.`
-      );
-      return;
-    }
+    if (disc > maxDiscountPct) onNotify(`Above your limit of ${maxDiscountPct}%. A manager will be asked for a PIN.`);
     setCart((prev) =>
       prev.map((x) =>
         x.productId === productId ? recalcLine(x, x.qty, disc) : x
@@ -254,19 +212,15 @@ export const PosView: React.FC<PosViewProps> = ({
     );
   };
 
+  const updateCartPrice = (productId: string, price: number) => setCart((prev) => prev.map((x) => (x.productId === productId ? recalcLine({ ...x, unitPrice: Math.max(0, price) }, x.qty, x.discountPct || 0) : x)));
+
   const subtotal = useMemo(
     () => Number(cart.reduce((s, x) => s + x.lineTotal, 0).toFixed(2)),
     [cart]
   );
-  const vatAmount = useMemo(
-    () => Number(((subtotal * settings.vatRate) / 100).toFixed(2)),
-    [subtotal, settings.vatRate]
-  );
-  const total = Number((subtotal + vatAmount).toFixed(2));
-  const costTotal = useMemo(
-    () => Number(cart.reduce((s, x) => s + x.costPrice * x.qty, 0).toFixed(2)),
-    [cart]
-  );
+  const vatFree = (x: SaleItem) => x.kind === 'deposit' || !!products.find((p) => p.id === x.productId)?.vatExempt;
+  const vatAmount = cents((cart.filter((x) => !vatFree(x)).reduce((n, x) => n + x.lineTotal, 0) * settings.vatRate) / 100);
+  const total = cents(subtotal + vatAmount);
 
   const selectedContractor = contractors.find((c) => c.id === contractorId);
 
@@ -287,6 +241,7 @@ export const PosView: React.FC<PosViewProps> = ({
         },
       ]);
       setCart([]);
+      setQuoteId(undefined);
       setContractorId('');
       setCustomerName('Walk-in Cash Customer');
       onNotify('Sale placed on hold. You can serve the next customer.');
@@ -300,193 +255,60 @@ export const PosView: React.FC<PosViewProps> = ({
     }
   };
 
-  const executeFinalizeSale = async (
-    method: PaymentMethod,
-    splits?: SplitPaymentLine[],
-    changeUsd?: number
-  ) => {
-    if (cart.length === 0) return;
-
-    if (settings.allowNegativeStock === false) {
-      const short = cart.find((it) => {
-        const prod = products.find((p) => p.id === it.productId);
-        return prod && getBranchStock(prod, branch) < it.qty;
-      });
-      if (short) {
-        onNotify(
-          `Not enough stock for ${short.name} in ${branch} (negative stock blocked in Till Rules).`
-        );
-        return;
-      }
-    }
-
-    if (method === 'Contractor Credit') {
-      if (!selectedContractor) {
-        onNotify('Select a Contractor Credit Account for credit invoicing.');
-        return;
-      }
-      if (
-        selectedContractor.currentBalance + total >
-        selectedContractor.creditLimit
-      ) {
-        onNotify(
-          `Credit limit exceeded for ${selectedContractor.companyName} (Available: ${money(
-            selectedContractor.creditLimit - selectedContractor.currentBalance
-          )}).`
-        );
-        return;
-      }
-    }
-
+  const executeFinalizeSale = async (parts: SplitPaymentLine[], onCredit: boolean) => {
+    if (cart.length === 0 || submitting) return;
+    if (onCredit && !selectedContractor) { onNotify('Choose the customer account first.'); return; }
     setSubmitting(true);
     try {
-      const invNo = generateDocNumber('INV');
-      const today = new Date().toISOString().slice(0, 10);
-      const newSale: Omit<Sale, 'ownerId' | 'orgId' | 'id'> = {
-        invoiceNumber: invNo,
-        date: today,
-        branch,
-        customerName: selectedContractor
-          ? selectedContractor.companyName
-          : customerName.trim() || 'Walk-in Cash Customer',
-        customerPhone: selectedContractor?.phone,
-        contractorId: selectedContractor?.id,
-        paymentMethod: method,
-        splitPayments: splits && splits.length > 0 ? splits : undefined,
-        changeGivenUsd: changeUsd && changeUsd > 0 ? changeUsd : undefined,
-        currency: displayCurrency,
-        items: cart,
-        subtotal,
-        vatAmount,
-        total,
-        costTotal,
-        status: method === 'Contractor Credit' ? 'On Credit' : 'Paid',
-      };
-
-      const adjustments = cart
-        .map((item) => {
-          const prod = products.find((p) => p.id === item.productId);
-          if (!prod) return null;
-          const current = getBranchStock(prod, branch);
-          return {
-            productId: prod.id,
-            branch,
-            newQty: Math.max(0, current - item.qty),
-          };
-        })
-        .filter(Boolean) as { productId: string; branch: string; newQty: number }[];
-
-      const balanceUpdate =
-        method === 'Contractor Credit' && selectedContractor
-          ? {
-              contractorId: selectedContractor.id,
-              newBalance: Number(
-                (selectedContractor.currentBalance + total).toFixed(2)
-              ),
-            }
-          : undefined;
-
-      const ok = await onRecordSale(newSale, adjustments, balanceUpdate);
-      if (ok) {
-        setPayModalOpen(false);
-        setSplitParts([]);
-        setReceiptSale({ ...newSale, id: invNo, ownerId: '', orgId: '' });
-        setCart([]);
-        onNotify(`Invoice ${invNo} completed and stock deducted from ${branch}.`);
-      }
-    } finally {
-      setSubmitting(false);
-    }
+      const saved = await store.recordSale({ branch, customerName: selectedContractor?.companyName || customerName.trim() || 'Walk-in Cash Customer', customerPhone: selectedContractor?.phone, contractorId: selectedContractor?.id, quoteId, items: cart, payments: parts.map((p) => ({ ...p, rate: p.currency === 'USD' ? 1 : settings.rates[p.currency] })), change: { method: changeBy }, onCredit, subtotal, vatAmount, total });
+      if (saved) { setPayModalOpen(false); setSplitParts([]); setReceiptSale(saved); setCart([]); setQuoteId(undefined); setContractorId(''); setCustomerName('Walk-in Cash Customer'); if (!saved.waiting) onNotify(`${saved.invoiceNumber} saved.`); }
+    } finally { setSubmitting(false); }
   };
 
+  const curOf = (m: string) => methods.find((x) => x.name === m)?.currency || 'USD';
+  const kindOf = (m: string) => methods.find((x) => x.name === m)?.type || 'cash';
+  const inCur = (usd: number, cur: string) => (cur === 'USD' ? usd : cents(usd * (settings.rates[cur] || 0)));
   const handleCheckoutClick = () => {
-    if (cart.length === 0) {
-      onNotify('Add at least one construction item to the cart.');
-      return;
-    }
-    if (paymentMethod === 'Contractor Credit') {
-      void executeFinalizeSale('Contractor Credit');
-      return;
-    }
-    setSplitParts([]);
-    setPayWay(
-      paymentMethod === 'Split Payment' ? 'Cash (USD)' : paymentMethod
-    );
-    setPayAmt(
-      paymentMethod === 'Cash (ZWG)'
-        ? (total * settings.exchangeRate).toFixed(2)
-        : total.toFixed(2)
-    );
-    setPayRef('');
-    setPayModalOpen(true);
+    if (cart.length === 0) { onNotify('Add at least one item.'); return; }
+    if (paymentMethod === 'Contractor Credit') { void executeFinalizeSale([], true); return; }
+    if (kindOf(paymentMethod) === 'cash' && !myShift && settings.requireShift !== false) { setFloatOpen(true); return; }
+    setSplitParts([]); setPayWay(paymentMethod); setPayAmt(inCur(total, curOf(paymentMethod)).toFixed(2)); setPayRef(''); setChangeBy('Cash (USD)'); setPayModalOpen(true);
   };
 
-  const paidSoFarUsd = splitParts.reduce((s, p) => s + p.baseUsd, 0);
-  const remainingUsd = Math.max(0, Number((total - paidSoFarUsd).toFixed(2)));
-  const isZwgPay = payWay === 'Cash (ZWG)';
-  const currentDueInCurrency = isZwgPay
-    ? Number((remainingUsd * settings.exchangeRate).toFixed(2))
-    : remainingUsd;
+  const paidSoFarUsd = cents(splitParts.reduce((n, p) => n + p.baseUsd, 0));
+  const remainingUsd = Math.max(0, cents(total - paidSoFarUsd));
+  const payCur = curOf(payWay);
+  const isOther = payCur !== 'USD';
+  const currentDueInCurrency = inCur(remainingUsd, payCur);
   const enteredNum = Number(payAmt) || 0;
-  const enteredUsd = isZwgPay
-    ? Number((enteredNum / (settings.exchangeRate || 1)).toFixed(2))
-    : enteredNum;
-  const changeUsd = Number(Math.max(0, enteredUsd - remainingUsd).toFixed(2));
+  const enteredUsd = isOther ? (Math.abs(enteredNum - currentDueInCurrency) < 0.005 ? remainingUsd : cents(enteredNum / (settings.rates[payCur] || 1))) : cents(enteredNum);
+  const changeUsd = Math.max(0, cents(enteredUsd - remainingUsd));
+  const part = (): SplitPaymentLine => ({ method: payWay, currency: payCur, amount: enteredNum, baseUsd: enteredUsd, reference: payRef.trim() || undefined });
 
   const addSplitPart = () => {
     if (enteredNum <= 0) return;
-    if (enteredUsd >= remainingUsd) {
-      onNotify('That covers the remaining balance — click Confirm Payment.');
-      return;
-    }
-    setSplitParts((prev) => [
-      ...prev,
-      {
-        method: payWay,
-        currency: isZwgPay ? 'ZWG' : 'USD',
-        amount: enteredNum,
-        baseUsd: enteredUsd,
-        reference: payRef.trim() || undefined,
-      },
-    ]);
-    setPayAmt('');
-    setPayRef('');
+    if (enteredUsd >= remainingUsd) { onNotify('That covers all of it. Press Confirm payment.'); return; }
+    if (kindOf(payWay) === 'cash' && !myShift && settings.requireShift !== false) { setFloatOpen(true); return; }
+    setSplitParts((prev) => [...prev, part()]); const left = cents(remainingUsd - enteredUsd); setPayAmt(inCur(left, payCur).toFixed(2)); setPayRef('');
   };
 
-  const confirmSplitPayment = () => {
-    if (enteredUsd + 0.01 < remainingUsd) {
-      onNotify(
-        'Not enough yet. Click "Take as Part Payment" to split with another method.'
-      );
-      return;
-    }
-    const finalParts: SplitPaymentLine[] = [
-      ...splitParts,
-      {
-        method: payWay,
-        currency: isZwgPay ? 'ZWG' : 'USD',
-        amount: enteredNum,
-        baseUsd: Math.min(remainingUsd, enteredUsd),
-        reference: payRef.trim() || undefined,
-      },
-    ];
-    const finalMethod: PaymentMethod =
-      finalParts.length > 1 ? 'Split Payment' : payWay;
-    void executeFinalizeSale(finalMethod, finalParts, changeUsd);
+  const confirmSplitPayment = (restOnCredit = false) => {
+    if (!restOnCredit && enteredUsd + 0.005 < remainingUsd) { onNotify('Not enough yet. Take this as part of the payment, then add the rest.'); return; }
+    if (changeUsd > 0 && kindOf(payWay) !== 'cash') { onNotify('Only cash can be more than the total.'); return; }
+    void executeFinalizeSale(enteredNum > 0 ? [...splitParts, part()] : splitParts, restOnCredit);
   };
 
   const handleGenerateDeliveryNote = async (sale: Sale) => {
-    const ok = await onCreateDeliveryNote({
-      docNumber: generateDocNumber('DN'),
+    const made = await store.saveTradeDocument({
       docType: 'delivery_note',
-      date: sale.date,
+      saleId: sale.id,
+      invoiceRef: sale.invoiceNumber,
       customerName: sale.customerName,
       customerPhone: sale.customerPhone,
       siteAddress:
-        contractors.find((c) => c.id === sale.contractorId)?.activeSite ||
-        'Customer Site Delivery',
+        contractors.find((c) => c.id === sale.contractorId)?.activeSite || '',
       branch: sale.branch,
-      driverVehicle: 'Dispatch Pending Assignment',
+      
       status: 'Pending Dispatch',
       items: sale.items.map((it) => ({
         productId: it.productId,
@@ -497,13 +319,8 @@ export const PosView: React.FC<PosViewProps> = ({
         unitPrice: it.unitPrice,
         lineTotal: it.lineTotal,
       })),
-      subtotal: sale.subtotal,
-      vatAmount: sale.vatAmount,
-      total: sale.total,
-    });
-    if (ok) {
-      onNotify(`Delivery Note generated for ${sale.invoiceNumber}.`);
-    }
+    } as Partial<TradeDocument>);
+    if (made) onNotify(`Delivery note ${made.docNumber} made. It is under Quotes.`);
   };
 
   const handleProcessReturnOrVoid = async (mode: 'return' | 'void') => {
@@ -512,13 +329,8 @@ export const PosView: React.FC<PosViewProps> = ({
       onNotify('Write the reason for this return or void.');
       return;
     }
-    const ok = await onVoidOrReturnSale(
-      returnTarget,
-      mode,
-      returnReason,
-      restockOnReturn,
-      returnQtys
-    );
+    const ok = await store.voidOrReturnSale(returnTarget, mode, returnReason, restockOnReturn, returnQtys, refundBy);
+    if (ok) setFound(null);
     if (ok) {
       setReturnTarget(null);
       setReturnReason('');
@@ -531,9 +343,11 @@ export const PosView: React.FC<PosViewProps> = ({
     }
   };
 
+  const shownSales = found ?? sales;
   return (
     <div>
-      <div className="pos-layout">
+      {!receiptsOnly && <TillBar onOpen={() => setFloatOpen(true)} />}
+      {!receiptsOnly && <div className="pos-layout">
         {/* Left: Product Catalog */}
         <div className="panel" style={{ marginBottom: 0 }}>
           <div className="panel-header">
@@ -546,10 +360,9 @@ export const PosView: React.FC<PosViewProps> = ({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && filteredProducts.length === 1) {
-                      addToCart(filteredProducts[0]);
-                      setSearch('');
-                    }
+                    if (e.key !== 'Enter') return;
+                    const q = search.trim().toLowerCase(); const hit = products.find((p) => (p.barcode || '').toLowerCase() === q || p.sku.toLowerCase() === q) || (filteredProducts.length === 1 ? filteredProducts[0] : undefined);
+                    if (q && hit) { addToCart(hit); setSearch(''); } else if (q) onNotify('Nothing matches that code.');
                   }}
                 />
               </div>
@@ -557,11 +370,13 @@ export const PosView: React.FC<PosViewProps> = ({
                 className="select"
                 style={{ width: 170 }}
                 value={branch}
+                disabled={!!myShift}
+                title={myShift ? 'Your till is open at this branch' : undefined}
                 onChange={(e) => setBranch(e.target.value)}
               >
                 {settings.branches.map((b) => (
                   <option key={b} value={b}>
-                    Branch: {b}
+                    {b}
                   </option>
                 ))}
               </select>
@@ -643,14 +458,16 @@ export const PosView: React.FC<PosViewProps> = ({
                         </span>
                         <span
                           className={`badge ${
-                            avail <= 0
+                            p.kind === 'service' || p.kind === 'deposit'
+                              ? 'badge-neutral'
+                              : avail <= 0
                               ? 'badge-danger'
                               : avail <= p.reorderLevel / 2
                                 ? 'badge-warning'
                                 : 'badge-success'
                           } mono`}
                         >
-                          {avail} {p.unit}
+                          {p.kind === 'service' || p.kind === 'deposit' ? '—' : `${avail} ${p.unit}`}
                         </span>
                       </div>
                       <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.3 }}>
@@ -730,11 +547,7 @@ export const PosView: React.FC<PosViewProps> = ({
                   }}
                 >
                   <option value="">Walk-in / Cash Customer</option>
-                  {contractors.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.companyName} (Bal: {money(c.currentBalance)})
-                    </option>
-                  ))}
+                  {contractors.map((c) => <option key={c.id} value={c.id}>{c.companyName} ({money(c.currentBalance)})</option>)}
                 </select>
               </div>
               <div className="field">
@@ -746,12 +559,8 @@ export const PosView: React.FC<PosViewProps> = ({
                     setPaymentMethod(e.target.value as PaymentMethod)
                   }
                 >
-                  <option value="Cash (USD)">Cash (USD)</option>
-                  <option value="Cash (ZWG)">Cash (ZWG / ZiG)</option>
-                  <option value="EcoCash / Mobile">EcoCash / Mobile</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
-                  <option value="Split Payment">Split USD + ZiG / EcoCash</option>
-                  <option value="Contractor Credit">Contractor Credit</option>
+                  {methods.map((m) => <option key={m.name} value={m.name}>{label(m.name)}</option>)}
+                  {can('sales.credit') && <option value="Contractor Credit">On account (credit)</option>}
                 </select>
               </div>
             </div>
@@ -788,7 +597,7 @@ export const PosView: React.FC<PosViewProps> = ({
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ fontSize: 13, fontWeight: 600 }}>{item.name}</div>
                         <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                          {money(item.unitPrice)} / {item.unit}
+                          {products.find((p) => p.id === item.productId)?.openPrice || can('sales.price') ? <>$<input className="input mono num" type="number" min={0} step="0.01" aria-label={`Price of ${item.name}`} style={{ width: 74, padding: '2px 5px', fontSize: 12 }} value={item.unitPrice} onChange={(e) => updateCartPrice(item.productId, Number(e.target.value))} /></> : money(item.unitPrice)} / {item.unit}
                           {item.discountPct ? ` · ${item.discountPct}% off` : ''}
                         </div>
                       </div>
@@ -802,7 +611,7 @@ export const PosView: React.FC<PosViewProps> = ({
                         <input
                           type="number"
                           min={0}
-                          max={maxDiscountPct}
+                          max={100}
                           className="input mono num"
                           style={{ width: 52, padding: '3px 5px', fontSize: 12 }}
                           value={item.discountPct || 0}
@@ -822,13 +631,15 @@ export const PosView: React.FC<PosViewProps> = ({
                         </button>
                         <input
                           type="number"
-                          min={1}
+                          min={0}
+                          step="any"
+                          aria-label={`Quantity of ${item.name}`}
                           className="input mono num"
                           style={{ width: 56, padding: '4px 6px' }}
-                          value={item.qty}
-                          onChange={(e) =>
-                            updateCartQty(item.productId, Number(e.target.value))
-                          }
+                          defaultValue={item.qty}
+                          key={item.qty}
+                          onBlur={(e) => { const v = Number(e.target.value); if (v !== item.qty) updateCartQty(item.productId, Math.round(v * 1000) / 1000); }}
+                          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                         />
                         <button
                           type="button"
@@ -867,10 +678,10 @@ export const PosView: React.FC<PosViewProps> = ({
                 <span>Subtotal</span>
                 <span className="mono">{money(subtotal)}</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              {settings.vatRate > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span>VAT ({settings.vatRate}%)</span>
                 <span className="mono">{money(vatAmount)}</span>
-              </div>
+              </div>}
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 17, fontWeight: 800, marginTop: 4 }}>
                 <span>Total Due</span>
                 <span className="mono" style={{ color: 'var(--accent)' }}>
@@ -878,14 +689,15 @@ export const PosView: React.FC<PosViewProps> = ({
                 </span>
               </div>
               <div className="mono" style={{ fontSize: 11.5, textAlign: 'right', color: 'var(--text-muted)' }}>
-                ZWG {(total * settings.exchangeRate).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} @ {settings.exchangeRate}
+                {settings.currencies.filter((c) => c.active && c.code !== 'USD' && settings.rates[c.code]).map((c) => amountIn(total * settings.rates[c.code], c.code)).join('  ·  ')}
               </div>
             </div>
 
+            <button type="button" className="btn btn-sm" style={{ marginTop: 10 }} onClick={() => setCustomOpen(true)}><Plus size={12} /> Something not in the list</button>
             <button
               type="button"
               className="btn btn-primary"
-              style={{ width: '100%', marginTop: 14, padding: '11px 16px' }}
+              style={{ width: '100%', marginTop: 10, padding: '11px 16px' }}
               disabled={submitting || cart.length === 0}
               onClick={handleCheckoutClick}
             >
@@ -898,16 +710,17 @@ export const PosView: React.FC<PosViewProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Recent Invoices Table */}
       <div className="panel" style={{ marginTop: 18 }}>
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Recent Tax Invoices & Counter Sales</h2>
-            <p className="panel-subtitle">Reprint receipts, share on WhatsApp, dispatch delivery notes, or process returns/voids</p>
+            <h2 className="panel-title">Recent sales</h2>
+            <p className="panel-subtitle">Print or send a receipt, make a delivery note, or take goods back</p>
           </div>
         </div>
+        <form style={{ display: 'flex', gap: 8, padding: '10px 16px' }} onSubmit={async (e) => { e.preventDefault(); if (older.trim().length < 2) { setFound(null); return; } const r = await store.ask('find', { kind: 'sale', text: older.trim() }); if (r) setFound(r as Sale[]); }}><input className="input" style={{ maxWidth: 280 }} placeholder="Receipt number, customer or phone" value={older} onChange={(e) => { setOlder(e.target.value); if (!e.target.value) setFound(null); }} /><button className="btn btn-sm">Find</button></form>
         <div className="table-wrap">
           <table className="erp-table">
             <thead>
@@ -923,8 +736,7 @@ export const PosView: React.FC<PosViewProps> = ({
               </tr>
             </thead>
             <tbody>
-              {[...sales]
-                .sort((a, b) => b.date.localeCompare(a.date))
+              {shownSales.slice(0, 60)
                 .map((s) => (
                   <tr key={s.id}>
                     <td className="mono" style={{ fontWeight: 600 }}>
@@ -940,7 +752,7 @@ export const PosView: React.FC<PosViewProps> = ({
                         </div>
                       )}
                     </td>
-                    <td>{s.paymentMethod}</td>
+                    <td>{s.paymentMethod === 'Contractor Credit' ? 'On account' : label(s.paymentMethod)}{s.waiting && <div style={{ fontSize: 11, color: 'var(--warning)' }}>Waiting to send</div>}</td>
                     <td className="num" style={{ fontWeight: 700 }}>
                       {money(s.total)}
                     </td>
@@ -965,7 +777,7 @@ export const PosView: React.FC<PosViewProps> = ({
                         >
                           <Printer size={13} /> Invoice
                         </button>
-                        {s.status !== 'Void' && (
+                        {s.status !== 'Void' && !s.waiting && can('delivery.edit') && (
                           <button
                             className="btn btn-sm"
                             onClick={() => handleGenerateDeliveryNote(s)}
@@ -973,10 +785,11 @@ export const PosView: React.FC<PosViewProps> = ({
                             <Truck size={13} /> DN
                           </button>
                         )}
-                        {s.status !== 'Void' && currentRole !== 'cashier' && (
+                        {!['Void', 'Returned'].includes(s.status) && !s.waiting && (
                           <button
                             className="btn btn-sm btn-danger-ghost"
                             onClick={() => {
+                              setRefundBy(s.contractorId && s.paymentMethod === 'Contractor Credit' ? 'On account' : 'Cash (USD)');
                               setReturnTarget(s);
                               setReturnQtys({});
                               setReturnReason('');
@@ -1000,7 +813,7 @@ export const PosView: React.FC<PosViewProps> = ({
         <div className="modal-backdrop" onClick={() => setPayModalOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 style={{ margin: 0 }}>Take Payment — Split USD / ZiG & Change</h3>
+              <h3 style={{ margin: 0 }}>Take payment</h3>
               <button className="btn btn-sm" onClick={() => setPayModalOpen(false)}>
                 Close
               </button>
@@ -1024,11 +837,8 @@ export const PosView: React.FC<PosViewProps> = ({
                     ${remainingUsd.toFixed(2)}
                   </div>
                 </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>In ZiG (@ {settings.exchangeRate})</div>
-                  <div className="mono" style={{ fontSize: 16, fontWeight: 700, color: 'var(--accent)' }}>
-                    ZWG {(remainingUsd * settings.exchangeRate).toFixed(2)}
-                  </div>
+                <div className="mono" style={{ textAlign: 'right', fontWeight: 700, color: 'var(--accent)' }}>
+                  {settings.currencies.filter((c) => c.active && c.code !== 'USD' && settings.rates[c.code]).map((c) => <div key={c.code}>{amountIn(remainingUsd * settings.rates[c.code], c.code)} <small style={{ color: 'var(--text-muted)' }}>@ {settings.rates[c.code]}</small></div>)}
                 </div>
               </div>
 
@@ -1048,9 +858,9 @@ export const PosView: React.FC<PosViewProps> = ({
                         marginBottom: 5,
                       }}
                     >
-                      <span>{sp.method} {sp.reference ? `(${sp.reference})` : ''}</span>
+                      <span>{label(sp.method)} {sp.reference ? `(${sp.reference})` : ''}</span>
                       <strong className="mono">
-                        ${sp.baseUsd.toFixed(2)} {sp.currency === 'ZWG' ? `(ZWG ${sp.amount.toFixed(2)})` : ''}
+                        ${sp.baseUsd.toFixed(2)} {sp.currency !== 'USD' ? `(${amountIn(sp.amount, sp.currency)})` : ''} <button type="button" className="btn btn-sm" aria-label="Remove this part" onClick={() => setSplitParts((p) => p.filter((_, x) => x !== i))}><X size={11} /></button>
                       </strong>
                     </div>
                   ))}
@@ -1064,23 +874,14 @@ export const PosView: React.FC<PosViewProps> = ({
                     className="select"
                     value={payWay}
                     onChange={(e) => {
-                      const next = e.target.value as typeof payWay;
-                      setPayWay(next);
-                      setPayAmt(
-                        next === 'Cash (ZWG)'
-                          ? (remainingUsd * settings.exchangeRate).toFixed(2)
-                          : remainingUsd.toFixed(2)
-                      );
+                      setPayWay(e.target.value); setPayAmt(inCur(remainingUsd, curOf(e.target.value)).toFixed(2));
                     }}
                   >
-                    <option value="Cash (USD)">Cash (USD)</option>
-                    <option value="Cash (ZWG)">Cash (ZWG / ZiG)</option>
-                    <option value="EcoCash / Mobile">EcoCash / Mobile</option>
-                    <option value="Bank Transfer">Bank Transfer</option>
+                    {methods.map((m) => <option key={m.name} value={m.name}>{label(m.name)}</option>)}
                   </select>
                 </div>
                 <div className="field">
-                  <label>Amount Handed Over ({isZwgPay ? 'ZWG' : 'USD'})</label>
+                  <label>Amount handed over ({currencyName(payCur)})</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1100,7 +901,7 @@ export const PosView: React.FC<PosViewProps> = ({
                 >
                   Exact ({currentDueInCurrency.toFixed(2)})
                 </button>
-                {!isZwgPay &&
+                {!isOther && kindOf(payWay) === 'cash' &&
                   [10, 20, 50, 100, 200]
                     .filter((x) => x > remainingUsd)
                     .slice(0, 3)
@@ -1130,13 +931,11 @@ export const PosView: React.FC<PosViewProps> = ({
                   }}
                 >
                   <span>Change to Give Back:</span>
-                  <span className="mono">
-                    ${changeUsd.toFixed(2)} (or ZWG {(changeUsd * settings.exchangeRate).toFixed(2)})
-                  </span>
+                  <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><span className="mono">{amountIn(inCur(changeUsd, curOf(changeBy)), curOf(changeBy))}</span><select className="select" aria-label="Give change in" style={{ width: 'auto' }} value={changeBy} onChange={(e) => setChangeBy(e.target.value)}>{methods.filter((m) => m.type === 'cash').map((m) => <option key={m.name} value={m.name}>{label(m.name)}</option>)}</select></span>
                 </div>
               )}
 
-              {payWay !== 'Cash (USD)' && payWay !== 'Cash (ZWG)' && (
+              {kindOf(payWay) !== 'cash' && (
                 <div className="field" style={{ marginBottom: 12 }}>
                   <label>SMS / Bank Slip Reference (Optional)</label>
                   <input
@@ -1150,6 +949,7 @@ export const PosView: React.FC<PosViewProps> = ({
               <button type="button" className="btn btn-sm" onClick={addSplitPart}>
                 Take as Part Payment & Pay Rest Another Way
               </button>
+              {selectedContractor && can('sales.credit') && enteredUsd < remainingUsd && <button type="button" className="btn btn-sm" style={{ marginLeft: 6 }} disabled={submitting} onClick={() => confirmSplitPayment(true)}>Take this, rest on account</button>}
             </div>
             <div className="modal-footer">
               <button className="btn" onClick={() => setPayModalOpen(false)}>
@@ -1158,7 +958,7 @@ export const PosView: React.FC<PosViewProps> = ({
               <button
                 className="btn btn-primary"
                 disabled={submitting}
-                onClick={confirmSplitPayment}
+                onClick={() => confirmSplitPayment()}
               >
                 {submitting ? 'Saving...' : 'Confirm Payment'}
               </button>
@@ -1237,6 +1037,7 @@ export const PosView: React.FC<PosViewProps> = ({
                 Good to sell again (put items back into {returnTarget.branch} stock)
               </label>
             </div>
+            <div style={{ padding: '0 20px 12px' }}><label className="field"><span className="field-name">Give the money back by</span><select className="select" value={refundBy} onChange={(e) => setRefundBy(e.target.value)}>{returnTarget.contractorId && <option value="On account">Credit on their account</option>}{methods.map((m) => <option key={m.name} value={m.name}>{label(m.name)}</option>)}</select><small className="field-hint">Anything they still owe on this sale is taken off first</small></label></div>
             <div className="modal-footer">
               <button
                 className="btn btn-danger-ghost"
@@ -1255,127 +1056,9 @@ export const PosView: React.FC<PosViewProps> = ({
         </div>
       )}
 
-      {/* Receipt / Tax Invoice Modal */}
-      {receiptSale && (
-        <div className="modal-backdrop" onClick={() => setReceiptSale(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header no-print">
-              <h3 style={{ margin: 0 }}>Tax Invoice — {receiptSale.invoiceNumber}</h3>
-              <button className="btn btn-sm" onClick={() => setReceiptSale(null)}>
-                Close
-              </button>
-            </div>
-            <div className="modal-body">
-              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #161d24', paddingBottom: 12, marginBottom: 14 }}>
-                <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                  {settings.logoDataUrl && (
-                    <img
-                      src={settings.logoDataUrl}
-                      alt="Shop logo"
-                      style={{ height: 42, borderRadius: 6 }}
-                    />
-                  )}
-                  <div>
-                    <h2 style={{ margin: 0, fontSize: 17 }}>{settings.shopName}</h2>
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{settings.address}</div>
-                    <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                      TIN/VAT #: {settings.taxNumber} · {settings.phone}
-                    </div>
-                  </div>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div className="mono" style={{ fontWeight: 700, fontSize: 15 }}>
-                    {receiptSale.invoiceNumber}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    {receiptSale.date} · {receiptSale.branch}
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ fontSize: 13, marginBottom: 14 }}>
-                <strong>Bill To:</strong> {receiptSale.customerName}
-                <br />
-                <strong>Payment:</strong> {receiptSale.paymentMethod} ({receiptSale.status})
-                {receiptSale.changeGivenUsd ? (
-                  <> · Change: <span className="mono">${receiptSale.changeGivenUsd.toFixed(2)}</span></>
-                ) : null}
-              </div>
-
-              <table className="erp-table" style={{ border: '1px solid var(--border)' }}>
-                <thead>
-                  <tr>
-                    <th>Item</th>
-                    <th className="num">Qty</th>
-                    <th className="num">Rate</th>
-                    <th className="num">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {receiptSale.items.map((it, idx) => (
-                    <tr key={idx}>
-                      <td>
-                        {it.name}
-                        {it.discountPct ? ` (${it.discountPct}% off)` : ''}
-                      </td>
-                      <td className="num">
-                        {it.qty} {it.unit}
-                      </td>
-                      <td className="num">{money(it.unitPrice)}</td>
-                      <td className="num">{money(it.lineTotal)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div style={{ marginLeft: 'auto', maxWidth: 260, marginTop: 14, display: 'flex', flexDirection: 'column', gap: 5, fontSize: 13 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Subtotal</span>
-                  <span className="mono">{money(receiptSale.subtotal)}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>VAT ({settings.vatRate}%)</span>
-                  <span className="mono">{money(receiptSale.vatAmount)}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: 15, borderTop: '1px solid var(--border)', paddingTop: 6 }}>
-                  <span>TOTAL</span>
-                  <span className="mono">{money(receiptSale.total)}</span>
-                </div>
-              </div>
-
-              {settings.returnsPolicy && (
-                <div style={{ marginTop: 16, fontSize: 11.5, color: 'var(--text-muted)', textAlign: 'center', borderTop: '1px dashed var(--border)', paddingTop: 10 }}>
-                  {settings.returnsPolicy}
-                  {settings.receiptFooter && <div style={{ marginTop: 4, fontWeight: 600 }}>{settings.receiptFooter}</div>}
-                </div>
-              )}
-              {settings.fiscalEnabled && (
-                <div style={{ marginTop: 10, padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 6, textAlign: 'center', fontSize: 11 }} className="mono">
-                  <div style={{ fontWeight: 700 }}>ZIMRA FISCAL TAX INVOICE (FDMS)</div>
-                  <div>Device ID: {settings.fiscalDeviceId || 'FDMS-ZW-UNASSIGNED'}</div>
-                  <div>Verification Code: ZW-{receiptSale.invoiceNumber.replace(/[^A-Z0-9]/g, '')}</div>
-                </div>
-              )}
-            </div>
-            <div className="modal-footer no-print">
-              <button className="btn" onClick={() => setReceiptSale(null)}>
-                Close
-              </button>
-              <a
-                className="btn btn-success"
-                href={buildSaleWhatsAppUrl(receiptSale, settings, displayCurrency)}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Send by WhatsApp
-              </a>
-              <button className="btn btn-primary" onClick={() => window.print()}>
-                <Printer size={14} /> Print Tax Invoice
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {receiptSale && <SaleReceipt sale={receiptSale} onClose={() => setReceiptSale(null)} />}
+      {floatOpen && <OpenTill branch={branch} onClose={() => setFloatOpen(false)} />}
+      {customOpen && <CustomItem onClose={() => setCustomOpen(false)} onAdd={(x) => setCart((c) => [...c, x])} />}
 
       {/* Slide-Over Product Catalog Drawer (Items outside Top 20) */}
       {catalogDrawerOpen && (
@@ -1494,14 +1177,16 @@ export const PosView: React.FC<PosViewProps> = ({
                             </span>
                             <span
                               className={`badge ${
-                                avail <= 0
+                                p.kind === 'service' || p.kind === 'deposit'
+                                  ? 'badge-neutral'
+                                  : avail <= 0
                                   ? 'badge-danger'
                                   : avail <= p.reorderLevel / 2
                                     ? 'badge-warning'
                                     : 'badge-success'
                               } mono`}
                             >
-                              {avail} {p.unit}
+                              {p.kind === 'service' || p.kind === 'deposit' ? '—' : `${avail} ${p.unit}`}
                             </span>
                           </div>
                           <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.3 }}>

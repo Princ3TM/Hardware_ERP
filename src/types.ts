@@ -1,80 +1,37 @@
-export type CurrencyCode = 'USD' | 'ZWG';
+/** three letters, such as USD, ZWG (ZiG) or ZAR. The company decides which are on. */
+export type CurrencyCode = string;
 
-export type UserRole = 'owner' | 'manager' | 'accountant' | 'cashier';
+/** the key of a role. The company can add its own. */
+export type UserRole = string;
 
 export interface OrgMember {
-  uid?: string;
-  email: string;
+  id: string;
   name: string;
+  email?: string;
+  mobile?: string;
   role: UserRole;
+  /** rights given to, or taken from, this one person */
+  extra: string[];
+  blocked: string[];
   active: boolean;
+  joined: boolean;
+  managed: boolean;
+  hasPin: boolean;
+  lastSeen?: string;
+  tempUntil?: string;
 }
+export interface RoleDef { key: string; name: string; perms: string[]; maxDiscount: number; builtIn: boolean }
+export interface OrgInvite { id: string; orgId: string; orgName: string; role: string }
+export interface Currency { code: string; name: string; symbol: string; active: boolean }
+export interface PayMethod { name: string; type: 'cash' | 'mobile' | 'bank'; currency: string; accountId?: string; active: boolean }
+export interface BankDetail { bank: string; name: string; number: string; branch?: string; currency?: string; swift?: string }
+export type BankPlace = 'quote' | 'invoice' | 'receipt' | 'report';
+export interface Company { id: string; name: string; role: string; logo?: string }
+export interface Organization { id: string; name: string; members: OrgMember[]; roles: RoleDef[] }
 
-export interface OrgInvite {
-  id: string;
-  orgId: string;
-  orgName: string;
-  email: string;
-  name: string;
-  role: UserRole;
-  invitedBy: string;
-  createdAt: string;
-}
-
-export interface Organization {
-  id: string;
-  ownerId: string;
-  memberIds: string[];
-  memberRoles: Record<string, UserRole>;
-  members: OrgMember[];
-  name: string;
-  address: string;
-  phone: string;
-  taxNumber: string;
-  baseCurrency: CurrencyCode;
-  secondaryCurrency: CurrencyCode;
-  exchangeRate: number;
-  vatRate: number;
-  vatRegistered?: boolean;
-  branches: string[];
-  returnsPolicy?: string;
-  receiptFooter?: string;
-  brandColor?: string;
-  logoDataUrl?: string;
-  lockDate?: string;
-  cashierMaxDiscount?: number;
-  managerMaxDiscount?: number;
-  allowNegativeStock?: boolean;
-  receiptPaperMm?: number;
-  fiscalDeviceId?: string;
-  fiscalEnabled?: boolean;
-  website?: string;
-  activeModules?: Record<string, boolean>;
-  erpConfig?: Record<string, unknown>;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export type ConstructionCategory =
-  | 'Cement & Aggregates'
-  | 'Steel & Rebar'
-  | 'Timber & Roofing'
-  | 'Plumbing & Drainage'
-  | 'Electrical & Lighting'
-  | 'Paint & Finishes'
-  | 'Hardware & Tools';
-
-export type ConstructionUnit =
-  | 'bag'
-  | 'length'
-  | 'sheet'
-  | 'm³'
-  | 'm²'
-  | 'box'
-  | 'kg'
-  | 'litre'
-  | 'roll'
-  | 'each';
+export type ConstructionCategory = string;
+export const DEFAULT_CATEGORIES: string[] = ['Cement & Aggregates', 'Steel & Rebar', 'Timber & Roofing', 'Plumbing & Drainage', 'Electrical & Lighting', 'Paint & Finishes', 'Hardware & Tools'];
+export type ConstructionUnit = string;
 
 export const DEFAULT_UNITS: ConstructionUnit[] = [
   'bag',
@@ -91,38 +48,49 @@ export const DEFAULT_UNITS: ConstructionUnit[] = [
 
 export interface ShopSettings {
   id?: string;
-  ownerId: string;
   shopName: string;
   address: string;
   phone: string;
+  email?: string;
   taxNumber: string;
+  vatNumber?: string;
   baseCurrency: CurrencyCode;
   secondaryCurrency: CurrencyCode;
+  /** how many of the second currency make one US dollar. 0 until it is set */
   exchangeRate: number;
+  rates: Record<string, number>;
+  rateHistory?: { code: string; rate: number; at: string; by?: string }[];
+  currencies: Currency[];
+  methods: PayMethod[];
+  /** the rate that applies now: 0 when the company is not VAT registered */
   vatRate: number;
-  vatRegistered?: boolean;
+  /** the rate that is typed in Settings, on or off */
+  vatRateSaved: number;
+  vatRegistered: boolean;
   branches: string[];
   returnsPolicy?: string;
   receiptFooter?: string;
   brandColor?: string;
   logoDataUrl?: string;
+  faviconDataUrl?: string;
+  bankAccounts: BankDetail[];
+  showBank: Partial<Record<BankPlace, boolean>>;
   lockDate?: string;
   cashierMaxDiscount?: number;
   managerMaxDiscount?: number;
   allowNegativeStock?: boolean;
+  requireShift?: boolean;
   receiptPaperMm?: number;
   fiscalDeviceId?: string;
   fiscalEnabled?: boolean;
   website?: string;
   activeModules?: Record<string, boolean>;
   erpConfig?: Record<string, unknown>;
-  updatedAt?: string;
+  texts?: Record<string, string>;
 }
 
 export interface Product {
   id: string;
-  orgId: string;
-  ownerId: string;
   sku: string;
   barcode?: string;
   name: string;
@@ -135,6 +103,11 @@ export interface Product {
   reorderLevel: number;
   supplierName: string;
   branchStock: Record<string, number>;
+  /** stock: counted. service: delivery, cutting. deposit: money held and given back */
+  kind?: 'stock' | 'service' | 'deposit';
+  vatExempt?: boolean;
+  openPrice?: boolean;
+  bulkOf?: string;
   updatedAt?: string;
 }
 
@@ -147,31 +120,25 @@ export interface SaleItem {
   qty: number;
   discountPct?: number;
   returnedQty?: number;
+  kind?: string;
   unitPrice: number;
   costPrice: number;
   lineTotal: number;
 }
 
-export type PaymentMethod =
-  | 'Cash (USD)'
-  | 'Cash (ZWG)'
-  | 'EcoCash / Mobile'
-  | 'Bank Transfer'
-  | 'Contractor Credit'
-  | 'Split Payment';
+export type PaymentMethod = string;
 
 export interface SplitPaymentLine {
   method: string;
   currency: CurrencyCode;
   amount: number;
+  rate?: number;
   baseUsd: number;
   reference?: string;
 }
 
 export interface Sale {
   id: string;
-  orgId: string;
-  ownerId: string;
   invoiceNumber: string;
   date: string;
   branch: string;
@@ -182,6 +149,7 @@ export interface Sale {
   paymentMethod: PaymentMethod;
   splitPayments?: SplitPaymentLine[];
   changeGivenUsd?: number;
+  change?: { method: string; currency: string; amount: number; baseUsd: number };
   currency: CurrencyCode;
   items: SaleItem[];
   subtotal: number;
@@ -191,6 +159,21 @@ export interface Sale {
   returnedTotal?: number;
   voidReason?: string;
   status: 'Paid' | 'On Credit' | 'Partial' | 'Void' | 'Returned';
+  at?: string;
+  vatRate?: number;
+  amountPaid?: number;
+  balanceDue?: number;
+  dueDate?: string;
+  source?: string;
+  shiftId?: string;
+  servedById?: string;
+  customerTaxNumber?: string;
+  approvedBy?: string;
+  warnings?: string[];
+  /** made without internet and not sent yet */
+  waiting?: boolean;
+  flags?: Record<string, unknown>;
+  returns?: { no: string; mode: string; date: string; by: string; approvedBy?: string; reason: string; total: number; refund?: { method: string; currency?: string; amount?: number; baseUsd: number } }[];
 }
 
 export interface BoqItem {
@@ -216,8 +199,6 @@ export type BoqStatus = 'Draft' | 'Issued' | 'Approved' | 'Converted';
 
 export interface BillOfQuantities {
   id: string;
-  orgId: string;
-  ownerId: string;
   boqNumber: string;
   projectTitle: string;
   clientName: string;
@@ -245,8 +226,6 @@ export interface ContractorPayment {
 
 export interface Contractor {
   id: string;
-  orgId: string;
-  ownerId: string;
   companyName: string;
   contactPerson: string;
   phone: string;
@@ -256,21 +235,26 @@ export interface Contractor {
   paymentTermsDays: number;
   lastActivityDate: string;
   payments: ContractorPayment[];
+  email?: string;
+  taxNumber?: string;
+  blocked?: boolean;
 }
 
 export interface Supplier {
   id: string;
-  orgId: string;
-  ownerId: string;
   name: string;
   category: ConstructionCategory;
   contactName: string;
   phone: string;
   leadTimeDays: number;
+  email?: string;
+  taxNumber?: string;
 }
 
 export interface PurchaseOrderItem {
   productId: string;
+  receivedQty?: number;
+  newItem?: { name: string; sku?: string; unit: string; category?: string; sellingPrice: number };
   sku: string;
   name: string;
   unit: string;
@@ -279,12 +263,10 @@ export interface PurchaseOrderItem {
   lineTotal: number;
 }
 
-export type PoStatus = 'Draft' | 'Ordered' | 'Received';
+export type PoStatus = 'Draft' | 'Ordered' | 'Part received' | 'Received' | 'Cancelled';
 
 export interface PurchaseOrder {
   id: string;
-  orgId: string;
-  ownerId: string;
   poNumber: string;
   supplierName: string;
   branch: string;
@@ -293,9 +275,15 @@ export interface PurchaseOrder {
   status: PoStatus;
   items: PurchaseOrderItem[];
   totalCost: number;
+  vatMode?: 'none' | 'added' | 'included';
+  supplierRef?: string;
+  fromUpload?: boolean;
+  billId?: string;
+  billNumber?: string;
 }
 
 export interface TradeDocItem {
+  discountPct?: number;
   productId?: string;
   sku?: string;
   name: string;
@@ -309,8 +297,6 @@ export type TradeDocType = 'quotation' | 'delivery_note';
 
 export interface TradeDocument {
   id: string;
-  orgId: string;
-  ownerId: string;
   docNumber: string;
   docType: TradeDocType;
   date: string;
@@ -325,12 +311,17 @@ export interface TradeDocument {
   subtotal: number;
   vatAmount: number;
   total: number;
+  vatRate?: number;
+  contractorId?: string;
+  invoiceId?: string;
+  invoiceNumber?: string;
+  note?: string;
 }
 
+export interface ShiftMoney { expected: number; usd: number; float: number; in: number; out: number; toHq: number }
+export interface HqCash { id: string; no: string; date: string; shiftId: string; shiftNumber: string; branch: string; currency: string; amount: number; carriedBy: string; sentBy: string; status: 'On the way' | 'Received'; received?: number; gap?: number; receivedBy?: string; receivedAt?: string; signatureDataUrl?: string; note?: string }
 export interface TillShift {
   id: string;
-  orgId: string;
-  ownerId: string;
   shiftNumber: string;
   branch: string;
   cashierName: string;
@@ -347,12 +338,19 @@ export interface TillShift {
   hqSignatureDataUrl?: string;
   hqHandoverSignedAt?: string;
   status: 'Open' | 'Closed';
+  cashierId?: string;
+  floats?: Record<string, number>;
+  live?: Record<string, ShiftMoney>;
+  summary?: Record<string, ShiftMoney>;
+  expected?: Record<string, number>;
+  counted?: Record<string, number>;
+  gaps?: Record<string, number>;
+  closedBy?: string;
+  waiting?: boolean;
 }
 
 export interface Expense {
   id: string;
-  orgId: string;
-  ownerId: string;
   expenseNumber: string;
   date: string;
   branch: string;
@@ -360,8 +358,13 @@ export interface Expense {
   description: string;
   paidFrom: string;
   amount: number;
+  currency?: string;
+  paidAmount?: number;
   vatAmount?: number;
   reference?: string;
+  status?: string;
+  cancelReason?: string;
+  by?: string;
 }
 
 export interface JournalLine {
@@ -374,8 +377,6 @@ export interface JournalLine {
 
 export interface JournalEntry {
   id: string;
-  orgId: string;
-  ownerId: string;
   journalNumber: string;
   date: string;
   memo: string;
@@ -386,8 +387,6 @@ export interface JournalEntry {
 
 export interface StockAdjustment {
   id: string;
-  orgId: string;
-  ownerId: string;
   date: string;
   branch: string;
   productId: string;
@@ -404,8 +403,6 @@ export interface StockAdjustment {
 
 export interface ActivityLog {
   id: string;
-  orgId: string;
-  ownerId: string;
   timestamp: string;
   actorName: string;
   action: string;
@@ -415,8 +412,6 @@ export interface ActivityLog {
 
 export interface Employee {
   id: string;
-  orgId: string;
-  ownerId: string;
   employeeCode: string;
   fullName: string;
   position: string;
@@ -447,14 +442,15 @@ export interface PayRunLine {
   nssa?: number;
   zimdef?: number;
   advanceDeduction?: number;
-  customDeductions?: { name: string; amount: number }[];
+  customDeductions?: { name: string; amount: number; employer?: boolean }[];
   netPay: number;
+  gross?: number;
+  nssaEmployer?: number;
+  otherDeductions?: number;
 }
 
 export interface PayRun {
   id: string;
-  orgId: string;
-  ownerId: string;
   runNumber: string;
   period: string;
   payDate: string;
@@ -473,8 +469,6 @@ export interface PayRun {
 
 export interface VendorBill {
   id: string;
-  orgId: string;
-  ownerId: string;
   billNumber: string;
   vendorName: string;
   billDate: string;
@@ -485,13 +479,16 @@ export interface VendorBill {
   vatAmount?: number;
   total: number;
   balanceDue: number;
-  status: 'Open' | 'Partially Paid' | 'Paid';
+  status: 'Open' | 'Partially Paid' | 'Paid' | 'Cancelled';
+  vendorId?: string;
+  category?: string;
+  poId?: string;
+  poNumber?: string;
+  cancelReason?: string;
 }
 
 export interface CreditNote {
   id: string;
-  orgId: string;
-  ownerId: string;
   noteNumber: string;
   kind: 'customer_credit' | 'vendor_credit';
   date: string;
@@ -505,8 +502,6 @@ export interface CreditNote {
 
 export interface PaymentRecord {
   id: string;
-  orgId: string;
-  ownerId: string;
   paymentNumber: string;
   direction: 'received' | 'made';
   date: string;
@@ -517,12 +512,16 @@ export interface PaymentRecord {
   method: string;
   reference?: string;
   amount: number;
+  currency?: string;
+  paidAmount?: number;
+  onAccount?: number;
+  status?: 'Recorded' | 'Edited' | 'Cancelled';
+  by?: string;
+  history?: { at: string; by: string; reason: string; was: { date?: string; amount?: number; paidAmount?: number; currency?: string; method?: string; reference?: string } }[];
 }
 
 export interface RecurringTemplate {
   id: string;
-  orgId: string;
-  ownerId: string;
   profileName: string;
   kind: 'invoice' | 'expense' | 'bill';
   partyName: string;
@@ -533,13 +532,12 @@ export interface RecurringTemplate {
   nextRunDate: string;
   lastRunDate?: string;
   amount: number;
+  paidFrom?: string;
   status: 'Active' | 'Paused';
 }
 
 export interface BankAccount {
   id: string;
-  orgId: string;
-  ownerId: string;
   accountName: string;
   accountType: 'Cash Till' | 'Bank' | 'Mobile Money';
   currency: CurrencyCode;
@@ -547,13 +545,13 @@ export interface BankAccount {
   branch?: string;
   openingBalance: number;
   currentBalance: number;
+  purpose?: string;
+  bookUsd?: number;
   active: boolean;
 }
 
 export interface BankTransaction {
   id: string;
-  orgId: string;
-  ownerId: string;
   txNumber: string;
   date: string;
   type: 'Deposit' | 'Withdrawal' | 'Transfer' | 'FX Conversion';
@@ -567,13 +565,12 @@ export interface BankTransaction {
   convertedAmount?: number;
   reference?: string;
   description: string;
+  against?: string;
   reconciled: boolean;
 }
 
 export interface StockTransfer {
   id: string;
-  orgId: string;
-  ownerId: string;
   transferNumber: string;
   date: string;
   fromBranch: string;
@@ -590,19 +587,22 @@ export interface StockTransfer {
 
 export interface ChartAccount {
   id: string;
-  orgId: string;
-  ownerId: string;
   code: string;
   name: string;
   type: 'asset' | 'liability' | 'equity' | 'income' | 'expense';
   description?: string;
+  builtIn?: boolean;
   active: boolean;
 }
 
+/** a photo or document kept as proof */
+export interface KeptFile { id: string; path: string; name: string; mime: string; size: number; forId: string; forKind: string; by: string; at: string }
+
+export interface CalcMaterial { name: string; unit: string; by: 'part' | 'unit' | 'per'; amount: number; packVolume?: number; of?: string; whole: boolean; productId?: string }
+export interface Calculator { id: string; name: string; measure: 'volume' | 'area' | 'length' | 'count'; note: string; dryFactor: number; wastagePct: number; openings: boolean; active: boolean; materials: CalcMaterial[] }
+
 export interface AttendanceRecord {
   id: string;
-  orgId: string;
-  ownerId: string;
   date: string;
   employeeId: string;
   employeeCode: string;
@@ -616,8 +616,6 @@ export interface AttendanceRecord {
 
 export interface StaffAdvance {
   id: string;
-  orgId: string;
-  ownerId: string;
   advanceNumber: string;
   date: string;
   employeeId: string;
@@ -646,12 +644,14 @@ export type NavTab =
   | 'expenses'
   | 'recurring_expenses'
   | 'purchase_orders'
+  | 'po_upload'
   | 'bills'
   | 'recurring_bills'
   | 'payments_made'
   | 'vendor_credits'
   | 'banking'
   | 'boq'
+  | 'calculator'
   | 'rfq_matcher'
   | 'cashups'
   | 'staff'
@@ -661,6 +661,7 @@ export type NavTab =
   | 'books'
   | 'insights'
   | 'active_modules'
+  | 'texts'
   | 'settings'
   | 'customisation'
   | 'users_roles'

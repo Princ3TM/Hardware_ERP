@@ -13,38 +13,14 @@ import type {
   ShopSettings,
   StaffAdvance,
 } from '../types';
-import { formatMoney, generateDocNumber } from '../utils/format';
+import { formatMoney } from '../utils/format';
+import { useErp } from '../lib/erp';
+import { MethodPick } from './Kit';
 
-interface StaffHubViewProps {
-  mode: 'daily_register' | 'advances_loans';
-  settings: ShopSettings;
-  displayCurrency: CurrencyCode;
-  employees: Employee[];
-  attendance: AttendanceRecord[];
-  staffAdvances: StaffAdvance[];
-  onSaveAttendance: (
-    rec: Omit<AttendanceRecord, 'ownerId' | 'orgId' | 'id'>,
-    existingId?: string
-  ) => Promise<boolean>;
-  onSaveAdvance: (
-    adv: Omit<StaffAdvance, 'ownerId' | 'orgId' | 'id'>
-  ) => Promise<boolean>;
-  onRepayAdvance: (adv: StaffAdvance, amount: number) => Promise<boolean>;
-  onNotify: (msg: string) => void;
-}
-
-export const StaffHubView: React.FC<StaffHubViewProps> = ({
-  mode,
-  settings,
-  displayCurrency,
-  employees,
-  attendance,
-  staffAdvances,
-  onSaveAttendance,
-  onSaveAdvance,
-  onRepayAdvance,
-  onNotify,
-}) => {
+export const StaffHubView: React.FC<{ mode: 'daily_register' | 'advances_loans' }> = ({ mode }) => {
+  const { store, s: settings, displayCurrency, notify: onNotify, can } = useErp();
+  const { employees, attendance, staffAdvances } = store;
+  const onSaveAttendance = (r: Partial<AttendanceRecord>, _id?: string) => store.saveAttendance(r);
   const money = (v: number) =>
     formatMoney(v, displayCurrency, settings.exchangeRate);
 
@@ -65,6 +41,7 @@ export const StaffHubView: React.FC<StaffHubViewProps> = ({
   // Repayment modal
   const [repayTarget, setRepayTarget] = useState<StaffAdvance | null>(null);
   const [repayAmt, setRepayAmt] = useState(0);
+  const [repayBy, setRepayBy] = useState('Cash (USD)');
 
   const activeEmployees = useMemo(
     () => employees.filter((e) => e.active),
@@ -149,18 +126,14 @@ export const StaffHubView: React.FC<StaffHubViewProps> = ({
     e.preventDefault();
     const emp = employees.find((x) => x.id === advEmpId);
     if (!emp || advAmount <= 0) return;
-    const ok = await onSaveAdvance({
-      advanceNumber: generateDocNumber(advKind === 'Staff Loan' ? 'LN' : 'ADV'),
-      date: new Date().toISOString().slice(0, 10),
+    const ok = await store.saveStaffAdvance({
       employeeId: emp.id,
       employeeName: emp.fullName,
       kind: advKind,
       amount: Number(advAmount),
       monthlyDeduction: Math.max(1, Number(advMonthly) || Number(advAmount)),
-      balanceRemaining: Number(advAmount),
       paidFrom: advPaidFrom,
       reason: advReason.trim() || advKind,
-      status: 'Open',
     });
     if (ok) {
       setAdvModal(false);
@@ -440,11 +413,7 @@ export const StaffHubView: React.FC<StaffHubViewProps> = ({
                   </div>
                   <div>
                     <label className="field-label">Paid From</label>
-                    <select className="input" value={advPaidFrom} onChange={(e) => setAdvPaidFrom(e.target.value)}>
-                      <option value="Cash (USD)">Cash (USD)</option>
-                      <option value="Bank Transfer">Bank Transfer</option>
-                      <option value="EcoCash / Mobile">EcoCash / Mobile</option>
-                    </select>
+                    <MethodPick accounts value={advPaidFrom} onChange={setAdvPaidFrom} />
                   </div>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -482,7 +451,7 @@ export const StaffHubView: React.FC<StaffHubViewProps> = ({
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                const ok = await onRepayAdvance(repayTarget, repayAmt);
+                const ok = await store.repayStaffAdvance(repayTarget, repayAmt, repayBy);
                 if (ok) {
                   onNotify(`Recorded repayment of ${money(repayAmt)} for ${repayTarget.employeeName}.`);
                   setRepayTarget(null);
@@ -494,7 +463,7 @@ export const StaffHubView: React.FC<StaffHubViewProps> = ({
                   Staff: <strong>{repayTarget.employeeName}</strong> · Remaining Balance: <strong>{money(repayTarget.balanceRemaining)}</strong>
                 </div>
                 <div>
-                  <label className="field-label">Repayment Amount (USD)</label>
+                  <label className="field-label">Paid back by</label><MethodPick usdOnly accounts value={repayBy} onChange={setRepayBy} /><label className="field-label" style={{ marginTop: 10, display: "block" }}>Amount (US$)</label>
                   <input type="number" min={0.01} max={repayTarget.balanceRemaining} step="0.01" className="input mono" value={repayAmt} onChange={(e) => setRepayAmt(Number(e.target.value))} required />
                 </div>
               </div>

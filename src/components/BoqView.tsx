@@ -26,27 +26,10 @@ import {
   calcBoqMarginPct,
   calcBoqTotals,
   formatMoney,
-  generateDocNumber,
   getTotalStock,
 } from '../utils/format';
-
-interface BoqViewProps {
-  settings: ShopSettings;
-  displayCurrency: CurrencyCode;
-  boqs: BillOfQuantities[];
-  products: Product[];
-  contractors: Contractor[];
-  onSaveBoq: (
-    boq: Omit<BillOfQuantities, 'ownerId' | 'orgId' | 'id'>,
-    existingId?: string
-  ) => Promise<boolean>;
-  onDeleteBoq: (id: string) => Promise<boolean>;
-  onConvertToQuote: (
-    doc: Omit<TradeDocument, 'ownerId' | 'orgId' | 'id'>
-  ) => Promise<boolean>;
-  onSendToPos: (boq: BillOfQuantities) => void;
-  onNotify: (msg: string) => void;
-}
+import { useErp } from '../lib/erp';
+import { Paper, PaperTotals } from './Kit';
 
 const STANDARD_SECTIONS = [
   'Preliminaries & Site Setup',
@@ -59,18 +42,12 @@ const STANDARD_SECTIONS = [
   'Doors, Glazing & Hardware',
 ];
 
-export const BoqView: React.FC<BoqViewProps> = ({
-  settings,
-  displayCurrency,
-  boqs,
-  products,
-  contractors,
-  onSaveBoq,
-  onDeleteBoq,
-  onConvertToQuote,
-  onSendToPos,
-  onNotify,
-}) => {
+export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> = ({ onSendToPos }) => {
+  const { store, s: settings, displayCurrency, notify: onNotify, can, go } = useErp();
+  const { boqs, contractors } = store;
+  const products = store.products;
+  const onSaveBoq = store.saveBoq;
+  const onDeleteBoq = async (id: string) => (window.confirm('Remove this bill of quantities?') ? store.deleteBoq(id) : false);
   const money = (v: number) =>
     formatMoney(v, displayCurrency, settings.exchangeRate);
 
@@ -86,19 +63,18 @@ export const BoqView: React.FC<BoqViewProps> = ({
   const [siteLocation, setSiteLocation] = useState('');
   const [status, setStatus] = useState<BoqStatus>('Draft');
   const [contingencyPct, setContingencyPct] = useState(5);
-  const [vatRate, setVatRate] = useState(settings.vatRate);
+  const vatRate = settings.vatRate;
   const [sections, setSections] = useState<BoqSection[]>([]);
 
   const startNewBoq = () => {
     setEditingId(null);
-    setBoqNumber(generateDocNumber('BOQ'));
+    setBoqNumber('');
     setProjectTitle('');
     setClientName('');
     setContractorId('');
     setSiteLocation('');
     setStatus('Draft');
     setContingencyPct(5);
-    setVatRate(settings.vatRate);
     setSections([
       {
         id: `sec-${Date.now()}`,
@@ -119,7 +95,6 @@ export const BoqView: React.FC<BoqViewProps> = ({
     setSiteLocation(b.siteLocation);
     setStatus(b.status);
     setContingencyPct(b.contingencyPct);
-    setVatRate(b.vatRate);
     setSections(JSON.parse(JSON.stringify(b.sections)));
     setIsBuilderOpen(true);
   };
@@ -249,14 +224,12 @@ export const BoqView: React.FC<BoqViewProps> = ({
     try {
       const ok = await onSaveBoq(
         {
-          boqNumber: boqNumber || generateDocNumber('BOQ'),
-          projectTitle: projectTitle.trim(),
+                    projectTitle: projectTitle.trim(),
           clientName: clientName.trim(),
           contractorId: contractorId || undefined,
           siteLocation: siteLocation.trim() || 'Harare Site',
           status,
           contingencyPct: Number(contingencyPct) || 0,
-          vatRate: Number(vatRate) || 0,
           sections,
           subtotal: totals.subtotal,
           contingencyAmount: totals.contingencyAmount,
@@ -283,7 +256,7 @@ export const BoqView: React.FC<BoqViewProps> = ({
         return {
           productId: it.productId,
           sku: it.sku,
-          name: `[${sec.code}] ${it.description}`,
+          name: it.productId ? it.description : `${sec.code ? `${sec.code}: ` : ''}${it.description}`,
           unit: it.unit,
           qty: effQty,
           unitPrice: it.unitRate,
@@ -291,27 +264,12 @@ export const BoqView: React.FC<BoqViewProps> = ({
         };
       })
     );
-    const today = new Date().toISOString().slice(0, 10);
-    const validUntil = new Date(Date.now() + 14 * 86400000)
-      .toISOString()
-      .slice(0, 10);
-    const ok = await onConvertToQuote({
-      docNumber: generateDocNumber('QT'),
-      docType: 'quotation',
-      date: today,
-      validUntil,
-      customerName: b.clientName,
-      siteAddress: b.siteLocation,
-      branch: settings.branches[0] || 'Main Yard',
-      status: 'Draft',
-      items,
-      subtotal: b.subtotal + b.contingencyAmount,
-      vatAmount: b.vatAmount,
-      total: b.grandTotal,
-    });
-    if (ok) {
-      onNotify(`Converted ${b.boqNumber} into a formal Quotation.`);
-    }
+    const merged = new Map<string, (typeof items)[number]>();
+    for (const it of items) { const k = it.productId ? `${it.productId}|${it.unitPrice}` : it.name; const o = merged.get(k); merged.set(k, o ? { ...o, qty: Math.round((o.qty + it.qty) * 1000) / 1000 } : it); }
+    const seen = new Set<string>(); const lines = [...merged.values()].map((it) => (it.productId && !seen.has(it.productId) ? (seen.add(it.productId), it) : { ...it, productId: undefined }));
+    if (b.contingencyAmount > 0) lines.push({ productId: undefined, sku: 'CONT', name: `Contingency (${b.contingencyPct}%)`, unit: 'each', qty: 1, unitPrice: b.contingencyAmount, lineTotal: b.contingencyAmount });
+    const r = await store.saveTradeDocument({ docType: 'quotation', customerName: b.clientName, contractorId: b.contractorId, siteAddress: b.siteLocation, branch: settings.branches[0], status: 'Draft', items: lines });
+    if (r) { onNotify(`${r.docNumber} made from ${b.boqNumber}.`); go('quotes'); }
   };
 
   if (isBuilderOpen) {
@@ -431,18 +389,6 @@ export const BoqView: React.FC<BoqViewProps> = ({
                   className="input mono"
                   value={contingencyPct}
                   onChange={(e) => setContingencyPct(Number(e.target.value))}
-                />
-              </div>
-              <div className="field">
-                <label>VAT Rate (%)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={30}
-                  step="0.5"
-                  className="input mono"
-                  value={vatRate}
-                  onChange={(e) => setVatRate(Number(e.target.value))}
                 />
               </div>
             </div>
@@ -859,150 +805,11 @@ export const BoqView: React.FC<BoqViewProps> = ({
         </div>
       </div>
 
-      {/* Print-Ready BOQ Schedule Modal */}
       {printBoq && (
-        <div className="modal-backdrop" onClick={() => setPrintBoq(null)}>
-          <div
-            className="modal-card wide"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header no-print">
-              <h3 style={{ margin: 0 }}>BOQ Print Schedule — {printBoq.boqNumber}</h3>
-              <button className="btn btn-sm" onClick={() => setPrintBoq(null)}>
-                Close
-              </button>
-            </div>
-            <div className="modal-body">
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  borderBottom: '2px solid #161d24',
-                  paddingBottom: 14,
-                  marginBottom: 18,
-                  gap: 16,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <div>
-                  <h2 style={{ margin: 0, fontSize: 19 }}>{settings.shopName}</h2>
-                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 3 }}>
-                    {settings.address} · {settings.phone}
-                  </div>
-                  <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    Tax / VAT Reg: {settings.taxNumber}
-                  </div>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: 'var(--accent)' }}>
-                    Bill of Quantities
-                  </div>
-                  <div className="mono" style={{ fontSize: 18, fontWeight: 700 }}>
-                    {printBoq.boqNumber}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    Date: {printBoq.updatedAt}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid-2" style={{ marginBottom: 18, fontSize: 13 }}>
-                <div>
-                  <strong>Project:</strong> {printBoq.projectTitle}
-                  <br />
-                  <strong>Site Location:</strong> {printBoq.siteLocation}
-                </div>
-                <div>
-                  <strong>Client / Contractor:</strong> {printBoq.clientName}
-                  <br />
-                  <strong>Status:</strong> {printBoq.status}
-                </div>
-              </div>
-
-              {printBoq.sections.map((sec) => (
-                <div key={sec.id} style={{ marginBottom: 16 }}>
-                  <div
-                    style={{
-                      background: '#f2eee6',
-                      padding: '7px 12px',
-                      fontWeight: 700,
-                      fontSize: 13,
-                      border: '1px solid var(--border)',
-                    }}
-                  >
-                    SECTION {sec.code}: {sec.title.toUpperCase()}
-                  </div>
-                  <table className="erp-table" style={{ border: '1px solid var(--border)', borderTop: 'none' }}>
-                    <thead>
-                      <tr>
-                        <th>Description</th>
-                        <th>Unit</th>
-                        <th className="num">Net Qty</th>
-                        <th className="num">Waste %</th>
-                        <th className="num">Eff. Qty</th>
-                        <th className="num">Rate</th>
-                        <th className="num">Total</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {sec.items.map((it) => (
-                        <tr key={it.id}>
-                          <td>{it.description}</td>
-                          <td className="mono">{it.unit}</td>
-                          <td className="num">{it.quantity}</td>
-                          <td className="num">{it.wastagePct}%</td>
-                          <td className="num">{calcBoqItemEffectiveQty(it)}</td>
-                          <td className="num">{money(it.unitRate)}</td>
-                          <td className="num" style={{ fontWeight: 600 }}>
-                            {money(calcBoqItemTotal(it))}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ))}
-
-              <div
-                style={{
-                  marginLeft: 'auto',
-                  maxWidth: 340,
-                  borderTop: '2px solid #161d24',
-                  paddingTop: 10,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                  fontSize: 13.5,
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Measured Works Subtotal</span>
-                  <span className="mono">{money(printBoq.subtotal)}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Contingency ({printBoq.contingencyPct}%)</span>
-                  <span className="mono">{money(printBoq.contingencyAmount)}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>VAT ({printBoq.vatRate}%)</span>
-                  <span className="mono">{money(printBoq.vatAmount)}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, fontWeight: 800, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
-                  <span>GRAND TOTAL</span>
-                  <span className="mono">{money(printBoq.grandTotal)}</span>
-                </div>
-              </div>
-            </div>
-            <div className="modal-footer no-print">
-              <button className="btn" onClick={() => setPrintBoq(null)}>
-                Close
-              </button>
-              <button className="btn btn-primary" onClick={() => window.print()}>
-                <Printer size={14} /> Print / Save PDF
-              </button>
-            </div>
-          </div>
-        </div>
+        <Paper wide place="quote" title="Bill of quantities" number={printBoq.boqNumber} onClose={() => setPrintBoq(null)} meta={[['Date', printBoq.updatedAt], ['Project', printBoq.projectTitle], ['Client', printBoq.clientName], ['Site', printBoq.siteLocation], ['Status', printBoq.status]]}>
+          {printBoq.sections.map((sec) => <div key={sec.id} style={{ marginBottom: 16 }}><h4 style={{ margin: '0 0 4px' }}>{sec.code} {sec.title}</h4><table><thead><tr><th>Description</th><th className="num">Quantity</th><th className="num">Waste</th><th className="num">With waste</th><th className="num">Rate</th><th className="num">Total</th></tr></thead><tbody>{sec.items.map((it) => <tr key={it.id}><td>{it.description}</td><td className="num">{it.quantity} {it.unit}</td><td className="num">{it.wastagePct}%</td><td className="num">{calcBoqItemEffectiveQty(it)}</td><td className="num">{money(it.unitRate)}</td><td className="num">{money(calcBoqItemTotal(it))}</td></tr>)}</tbody></table></div>)}
+          <PaperTotals rows={[['Subtotal', money(printBoq.subtotal)], ...(printBoq.contingencyAmount ? [[`Contingency ${printBoq.contingencyPct}%`, money(printBoq.contingencyAmount)] as [string, string]] : []), ...(printBoq.vatAmount ? [[`VAT ${printBoq.vatRate}%`, money(printBoq.vatAmount)] as [string, string]] : []), ['Total', money(printBoq.grandTotal), true]]} />
+        </Paper>
       )}
     </div>
   );

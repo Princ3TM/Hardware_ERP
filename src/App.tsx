@@ -1,49 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowRightLeft,
-  Banknote,
-  BarChart3,
-  BookOpen,
-  Building2,
-  CalendarCheck,
-  Camera,
-  ChevronDown,
-  ChevronRight,
-  ClipboardList,
-  Database,
-  ExternalLink,
-  Hammer,
-  Landmark,
-  LogIn,
-  LogOut,
-  Menu,
-  Package,
-  Palette,
-  PiggyBank,
-  Plus,
-  Settings,
-  ShieldCheck,
-  ShoppingBag,
-  ShoppingCart,
-  Sliders,
-  UserCheck,
-  UserPlus,
-  Users,
-  Wallet,
-  WifiOff,
-  X,
+  ArrowRightLeft, Banknote, BarChart3, BookOpen, Building2, Calculator, CalendarCheck, Camera, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, Hammer, Landmark, LogOut, Menu, Package, Palette, PiggyBank, Plus, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Sliders, Type, UserCheck, UserPlus, Users, Wallet, WifiOff, X,
 } from 'lucide-react';
-import {
-  isEmbeddedIframe,
-  normalizeLocalhostUrl,
-  signOutUser,
-} from './firebase';
 import { useErpStore } from './hooks/useErpStore';
+import { ErpContext } from './lib/erp';
+import { isPretending, PRACTICE, practiceTools, pretendOffline } from './lib/db';
 import { InsightsView } from './components/InsightsView';
 import { BooksView } from './components/BooksView';
 import { BoqView } from './components/BoqView';
 import { PosView } from './components/PosView';
 import { InventoryView } from './components/InventoryView';
+import { StockTakeView } from './components/StockTakeView';
 import { ProcurementView } from './components/ProcurementView';
 import { ContractorsView } from './components/ContractorsView';
 import { DocumentsView } from './components/DocumentsView';
@@ -57,21 +24,17 @@ import { StaffHubView } from './components/StaffHubView';
 import { SystemHubView } from './components/SystemHubView';
 import { MigrationView } from './components/MigrationView';
 import { SettingsView } from './components/SettingsView';
-import type {
-  BillOfQuantities,
-  CurrencyCode,
-  NavTab,
-  SaleItem,
-  TradeDocument,
-  UserRole,
-} from './types';
-import {
-  calcBoqItemEffectiveQty,
-  calcBoqItemTotal,
-  formatShopRateSummary,
-  getTotalStock,
-} from './utils/format';
-import { applyBrandColor } from './utils/theme';
+import { Empty } from './components/Kit';
+import { Gate } from './screens/Gate';
+import { Approve } from './screens/Approve';
+import { CalculatorView } from './screens/Calculator';
+import { PoUpload } from './screens/PoUpload';
+import { MyLogin } from './screens/People';
+import { PointToEdit, Texts } from './screens/Texts';
+import { OpenTill } from './screens/Till';
+import type { BillOfQuantities, CurrencyCode, NavTab, SaleItem, TradeDocument } from './types';
+import { calcBoqItemEffectiveQty, formatShopRateSummary, getTotalStock } from './utils/format';
+import { applyBrandColor, applyTab, applyUiCustomisation, loadDevicePrefs } from './utils/theme';
 
 const PAGE_TITLES: Record<NavTab, string> = {
   pos: 'Point of Sale',
@@ -93,6 +56,10 @@ const PAGE_TITLES: Record<NavTab, string> = {
   vendor_credits: 'Vendor Credits',
   banking: 'Banking & Cash Accounts',
   boq: 'Bill of Quantities',
+  calculator: 'Material Calculator',
+  po_upload: 'Purchase Order From a Document',
+  stock_take: 'Stock Take',
+  texts: 'Words and Menu Names',
   rfq_matcher: 'Upload BOQ / Quote Photo',
   cashups: 'Till Cash-Ups',
   staff: 'Staff',
@@ -108,6 +75,16 @@ const PAGE_TITLES: Record<NavTab, string> = {
   audit_backup: 'Audit Log & Backup',
   migration: 'Import Data',
 };
+
+/** what lets a person open each screen. One is enough */
+const NEED: Partial<Record<NavTab, string[]>> = {
+  pos: ['sales.till'], inventory: ['stock.view'], stock_take: ['stock.count'], customers: ['customers.view'], quotes: ['quotes.view'], invoices: ['sales.invoice', 'pay_in.add', 'sales.view_all'], sales_receipts: ['sales.till', 'sales.view_all'], recurring_invoices: ['recurring.edit'], payments_received: ['pay_in.add', 'pay_in.edit'], credit_notes: ['credit.customer'],
+  vendors: ['suppliers.view'], expenses: ['expenses.view', 'expenses.add'], recurring_expenses: ['recurring.edit'], purchase_orders: ['po.view'], po_upload: ['po.edit'], bills: ['bills.view'], recurring_bills: ['recurring.edit'], payments_made: ['pay_out.add', 'pay_out.edit'], vendor_credits: ['credit.supplier'],
+  banking: ['bank.view'], cashups: ['sales.till', 'cash.all', 'cash.hq'], boq: ['boq.view'], calculator: ['calc.use', 'calc.setup'], rfq_matcher: ['quotes.edit', 'boq.edit'], staff: ['staff.view', 'staff.edit'], daily_register: ['staff.attendance'], advances_loans: ['staff.advances'], payroll: ['payroll.view', 'payroll.run'], books: ['books.view'], insights: ['books.view', 'sales.view_all'],
+  active_modules: ['settings.edit'], customisation: ['branding.edit', 'settings.edit'], texts: ['texts.edit'], users_roles: ['users.edit', 'roles.edit'], audit_backup: ['audit.view', 'backup'], migration: ['import'], settings: ['settings.edit', 'rates.edit', 'month.lock', 'branding.edit'],
+};
+/** which module each screen belongs to, for switching modules off */
+const MODULE: Partial<Record<NavTab, string>> = { inventory: 'inventory', stock_take: 'inventory', customers: 'sales', quotes: 'sales', invoices: 'sales', sales_receipts: 'sales', recurring_invoices: 'sales', payments_received: 'sales', credit_notes: 'sales', vendors: 'purchases', expenses: 'purchases', recurring_expenses: 'purchases', purchase_orders: 'purchases', po_upload: 'purchases', bills: 'purchases', recurring_bills: 'purchases', payments_made: 'purchases', vendor_credits: 'purchases', boq: 'boq', calculator: 'boq', rfq_matcher: 'boq', banking: 'banking', staff: 'staff_payroll', daily_register: 'staff_payroll', advances_loans: 'staff_payroll', payroll: 'staff_payroll', books: 'accounting', insights: 'accounting' };
 
 const SALES_MENU: { id: NavTab; label: string }[] = [
   { id: 'customers', label: 'Customers' },
@@ -130,948 +107,121 @@ const PURCHASES_MENU: { id: NavTab; label: string }[] = [
   { id: 'vendor_credits', label: 'Vendor Credits' },
 ];
 
+const OTHER_MENU: { heading: string; items: { id: NavTab; label: string; icon: React.ReactNode }[] }[] = [
+  { heading: 'Estimating', items: [{ id: 'calculator', label: 'Material Calculator', icon: <Calculator size={16} /> }, { id: 'boq', label: 'Bill of Quantities', icon: <ClipboardList size={16} /> }, { id: 'rfq_matcher', label: 'Quote From a List', icon: <Camera size={16} /> }] },
+  { heading: 'Banking & Cash', items: [{ id: 'banking', label: 'Banking', icon: <Landmark size={16} /> }, { id: 'cashups', label: 'Till Cash-Ups', icon: <Wallet size={16} /> }] },
+  { heading: 'Staff & Payroll', items: [{ id: 'staff', label: 'Staff', icon: <UserPlus size={16} /> }, { id: 'daily_register', label: 'Daily Register', icon: <CalendarCheck size={16} /> }, { id: 'advances_loans', label: 'Advances & Loans', icon: <PiggyBank size={16} /> }, { id: 'payroll', label: 'Payroll', icon: <Banknote size={16} /> }] },
+  { heading: 'Accounting & Reports', items: [{ id: 'books', label: 'Reports & Books', icon: <BookOpen size={16} /> }, { id: 'insights', label: 'Overview', icon: <BarChart3 size={16} /> }] },
+  { heading: 'System', items: [{ id: 'settings', label: 'Settings', icon: <Settings size={16} /> }, { id: 'users_roles', label: 'Users & Roles', icon: <Users size={16} /> }, { id: 'customisation', label: 'Customisation', icon: <Palette size={16} /> }, { id: 'texts', label: 'Words & Menu Names', icon: <Type size={16} /> }, { id: 'active_modules', label: 'Active Modules', icon: <Sliders size={16} /> }, { id: 'audit_backup', label: 'Activity Log & Backup', icon: <ShieldCheck size={16} /> }, { id: 'migration', label: 'Import Data', icon: <ArrowRightLeft size={16} /> }] },
+];
+
 export const App: React.FC = () => {
-  const store = useErpStore();
+  const [toast, setToast] = useState<string | null>(null);
+  const notify = (msg: string) => { if (!msg) return; setToast(msg); window.setTimeout(() => setToast((p) => (p === msg ? null : p)), Math.min(9000, 3000 + msg.length * 45)); };
+  const store = useErpStore(notify);
   const [activeTab, setActiveTab] = useState<NavTab>('pos');
   const [salesOpen, setSalesOpen] = useState(true);
   const [purchasesOpen, setPurchasesOpen] = useState(true);
   const [displayCurrency, setDisplayCurrency] = useState<CurrencyCode>('USD');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const [pendingPosCart, setPendingPosCart] = useState<SaleItem[] | undefined>(
-    undefined
-  );
-  const [standaloneUrl, setStandaloneUrl] = useState('');
+  const [cart, setCart] = useState<SaleItem[] | undefined>();
+  const [quote, setQuote] = useState<{ id: string; customerName: string; contractorId?: string; branch: string } | undefined>();
+  const [mine, setMine] = useState(false);
+  const [point, setPoint] = useState(false);
+  const { settings: s, can } = store;
 
-  useEffect(() => {
-    setStandaloneUrl(normalizeLocalhostUrl());
-  }, []);
+  const may = (t: NavTab) => can(...(NEED[t] || [])) && (!MODULE[t] || s.activeModules?.[MODULE[t]!] !== false);
+  const selectTab = (id: NavTab) => { setActiveTab(id); setMobileMenuOpen(false); window.scrollTo(0, 0); };
+  useEffect(() => { if (store.loaded) { applyBrandColor(s.brandColor || '#d45d1e'); applyUiCustomisation(s, loadDevicePrefs()); } }, [store.loaded, s.brandColor, s.erpConfig]); // eslint-disable-line
+  useEffect(() => { applyTab(s.shopName, s.faviconDataUrl, store.stage === 'ready' ? PAGE_TITLES[activeTab] : undefined); }, [s.shopName, s.faviconDataUrl, activeTab, store.stage, s.texts]);
+  useEffect(() => { if (store.loaded && !may(activeTab)) { const first = (['pos', 'insights', 'inventory', 'purchase_orders', 'invoices', 'books', 'cashups', 'boq', 'staff', 'settings'] as NavTab[]).find(may); if (first) setActiveTab(first); } }, [store.loaded, store.perms, store.activeOrgId]); // eslint-disable-line
 
-  useEffect(() => {
-    applyBrandColor(store.settings.brandColor);
-  }, [store.settings.brandColor]);
+  if (store.stage !== 'ready') return <><Gate store={store} key={store.stage} />{toast && <div className="toast" role="status">{toast}</div>}</>;
 
-  const notify = (msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((prev) => (prev === msg ? null : prev));
-    }, 3600);
-  };
-
-  const isCashier = store.currentRole === 'cashier';
-
-  const lowStockCount = store.products.filter(
-    (p) => getTotalStock(p) <= p.reorderLevel
-  ).length;
-
-  const selectTab = (id: NavTab) => {
-    setActiveTab(id);
-    setMobileMenuOpen(false);
-  };
-
-  const handleSendBoqToPos = (boq: BillOfQuantities) => {
-    const items: SaleItem[] = boq.sections.flatMap((sec) =>
-      sec.items.map((it) => {
-        const effQty = Math.ceil(calcBoqItemEffectiveQty(it));
-        const prod = store.products.find((p) => p.id === it.productId);
-        return {
-          productId: it.productId || it.id,
-          sku: it.sku || 'BOQ-ITEM',
-          name: it.description,
-          category: prod?.category || 'Hardware & Tools',
-          unit: it.unit,
-          qty: effQty,
-          unitPrice: it.unitRate,
-          costPrice: it.costRate ?? prod?.costPrice ?? it.unitRate * 0.72,
-          lineTotal: calcBoqItemTotal(it),
-        };
-      })
-    );
-    setPendingPosCart(items);
-    setActiveTab('pos');
-    notify(`Loaded ${items.length} items from ${boq.boqNumber} into Point of Sale.`);
-  };
-
-  const handleLoadQuoteToPos = (doc: TradeDocument) => {
-    const items: SaleItem[] = doc.items.map((it) => {
-      const prod = store.products.find((p) => p.id === it.productId);
-      return {
-        productId: it.productId || it.name,
-        sku: it.sku || 'QT-ITEM',
-        name: it.name,
-        category: prod?.category || 'Hardware & Tools',
-        unit: it.unit,
-        qty: it.qty,
-        unitPrice: it.unitPrice,
-        costPrice: prod?.costPrice ?? it.unitPrice * 0.72,
-        lineTotal: it.lineTotal,
-      };
-    });
-    setPendingPosCart(items);
-    setActiveTab('pos');
-    notify(`Loaded ${doc.docNumber} into Point of Sale.`);
-  };
-
-  const showEmptyWorkspacePrompt =
-    !store.isPreview &&
-    store.products.length === 0 &&
-    store.sales.length === 0 &&
-    store.boqs.length === 0;
+  const lowStockCount = store.products.filter((p) => (!p.kind || p.kind === 'stock') && getTotalStock(p) <= p.reorderLevel).length;
+  const toTill = (items: SaleItem[]) => { const m = new Map<string, SaleItem>(); for (const i of items) { const o = m.get(i.productId); m.set(i.productId, o ? { ...o, qty: o.qty + i.qty, lineTotal: Math.round((o.qty + i.qty) * o.unitPrice * 100) / 100 } : i); } setQuote(undefined); setCart([...m.values()]); selectTab('pos'); };
+  const handleSendBoqToPos = (boq: BillOfQuantities) => toTill(boq.sections.flatMap((sec) => sec.items.map((it) => { const p = store.products.find((x) => x.id === it.productId); const qty = Math.ceil(calcBoqItemEffectiveQty(it)); return { productId: p?.id || it.id, sku: p?.sku || 'BOQ-ITEM', name: p?.name || it.description, category: p?.category || 'Other', unit: it.unit, qty, discountPct: 0, unitPrice: it.unitRate, costPrice: 0, lineTotal: Math.round(qty * it.unitRate * 100) / 100, kind: p?.kind || (p ? 'stock' : 'free') }; })));
+  const handleLoadQuoteToPos = (d: TradeDocument) => { setQuote({ id: d.id, customerName: d.customerName, contractorId: d.contractorId, branch: d.branch }); setCart(d.items.map((it) => ({ productId: it.productId || it.name, sku: it.sku || '', name: it.name, category: '', unit: it.unit, qty: it.qty, discountPct: it.discountPct || 0, unitPrice: it.unitPrice, costPrice: 0, lineTotal: it.lineTotal, kind: store.products.find((p) => p.id === it.productId)?.kind }))); selectTab('pos'); };
+  const menu = (items: { id: NavTab; label: string }[]) => items.filter((i) => may(i.id)).map((item) => <button key={item.id} type="button" className={`nav-subitem ${activeTab === item.id ? 'active-pill' : ''}`} onClick={() => selectTab(item.id)}><span>{item.label}</span></button>);
+  const main = (id: NavTab, icon: React.ReactNode, label: string, badge = 0) => may(id) && <button type="button" className={`nav-item ${activeTab === id ? 'active-pill' : ''}`} onClick={() => selectTab(id)}>{icon}<span>{label}</span>{badge > 0 && <span className="nav-badge">{badge}</span>}</button>;
+  const stuck = store.queued.filter((q) => q.problem);
 
   return (
+    <ErpContext.Provider value={{ store, displayCurrency, notify, go: selectTab }}>
     <div className="erp-shell">
-      {/* Sidebar */}
       <aside className={`erp-sidebar ${mobileMenuOpen ? 'open' : ''}`}>
         <div className="brand-header">
-          {store.settings.logoDataUrl ? (
-            <img
-              src={store.settings.logoDataUrl}
-              alt="Shop logo"
-              style={{ width: 36, height: 36, borderRadius: 8, objectFit: 'cover' }}
-            />
-          ) : (
-            <div className="brand-mark">
-              <Hammer size={19} />
-            </div>
-          )}
-          <div style={{ minWidth: 0 }}>
-            <div className="brand-title">BuildForge</div>
-            <div className="brand-sub">Hardware Accounting</div>
-          </div>
+          {s.logoDataUrl ? <img src={s.logoDataUrl} alt="" className="brand-logo" /> : <div className="brand-mark"><Hammer size={19} /></div>}
+          <div style={{ minWidth: 0 }}><div className="brand-title" title={s.shopName}>{s.shopName || 'BuildForge'}</div>{!s.logoDataUrl && <div className="brand-sub">BuildForge</div>}</div>
         </div>
-
-        {/* Company Tenant Switcher */}
-        <div style={{ padding: '10px 14px 4px', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
-          <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#7f8e9c', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 5 }}>
-            <Building2 size={11} /> Company
-          </div>
-          {store.organizations.length > 0 ? (
-            <select
-              aria-label="Active Organization"
-              value={store.activeOrgId}
-              onChange={(e) => store.setActiveOrgId(e.target.value)}
-              style={{
-                width: '100%',
-                background: '#212c36',
-                color: '#ffffff',
-                border: '1px solid rgba(255,255,255,0.12)',
-                borderRadius: 7,
-                padding: '6px 9px',
-                fontSize: 12.5,
-                fontWeight: 600,
-                marginBottom: 8,
-              }}
-            >
-              {store.organizations.map((org) => (
-                <option key={org.id} value={org.id}>
-                  {org.name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <div style={{ fontSize: 12, color: '#d0dae3', marginBottom: 8 }}>
-              No company selected
-            </div>
-          )}
-        </div>
-
+        {store.organizations.length > 1 && <div style={{ padding: '10px 14px 4px' }}><label style={{ fontSize: 11, color: '#c3ced8', display: 'block', marginBottom: 4 }}><Building2 size={11} /> Company</label><select className="side-select" aria-label="Company" value={store.activeOrgId} onChange={(e) => void store.setActiveOrgId(e.target.value)}>{store.organizations.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></div>}
         <nav className="sidebar-nav">
-          {/* Top Teller Operations */}
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'pos' ? 'active-pill' : ''}`}
-            onClick={() => selectTab('pos')}
-          >
-            <ShoppingCart size={16} />
-            <span>Point of Sale (Till)</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'inventory' ? 'active-pill' : ''}`}
-            onClick={() => selectTab('inventory')}
-          >
-            <Package size={16} />
-            <span>Inventory</span>
-            {lowStockCount > 0 && <span className="nav-badge">{lowStockCount}</span>}
-          </button>
-
-          {/* Collapsible SALES Menu (Zoho Books) */}
-          <button
-            type="button"
-            className="nav-group-toggle"
-            onClick={() => setSalesOpen((v) => !v)}
-          >
-            {salesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            <ShoppingCart size={15} />
-            <span>Sales</span>
-          </button>
-          {salesOpen && (
-            <div className="nav-submenu">
-              {SALES_MENU.filter(
-                (item) =>
-                  !isCashier ||
-                  item.id === 'customers' ||
-                  item.id === 'quotes' ||
-                  item.id === 'invoices' ||
-                  item.id === 'sales_receipts'
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`nav-subitem ${activeTab === item.id ? 'active-pill' : ''}`}
-                  onClick={() => selectTab(item.id)}
-                >
-                  <span>{item.label}</span>
-                  {activeTab === item.id && <Plus size={14} />}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Collapsible PURCHASES Menu (Zoho Books) */}
-          {!isCashier && (
-            <>
-              <button
-                type="button"
-                className="nav-group-toggle"
-                onClick={() => setPurchasesOpen((v) => !v)}
-              >
-                {purchasesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                <ShoppingBag size={15} />
-                <span>Purchases</span>
-              </button>
-              {purchasesOpen && (
-                <div className="nav-submenu">
-                  {PURCHASES_MENU.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`nav-subitem ${activeTab === item.id ? 'active-pill' : ''}`}
-                      onClick={() => selectTab(item.id)}
-                    >
-                      <span>{item.label}</span>
-                      {activeTab === item.id && <Plus size={14} />}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-
-          {/* Estimating & BOQ */}
-          <div className="nav-section-label">Estimating & BOQ</div>
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'boq' ? 'active-pill' : ''}`}
-            onClick={() => selectTab('boq')}
-          >
-            <ClipboardList size={16} />
-            <span>Bill of Quantities</span>
-            {store.boqs.length > 0 && <span className="nav-badge">{store.boqs.length}</span>}
-          </button>
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'rfq_matcher' ? 'active-pill' : ''}`}
-            onClick={() => selectTab('rfq_matcher')}
-          >
-            <Camera size={16} />
-            <span>Upload BOQ / Quote Photo</span>
-          </button>
-
-          {/* Banking & Cash */}
-          <div className="nav-section-label">Banking & Cash</div>
-          {!isCashier && (
-            <button
-              type="button"
-              className={`nav-item ${activeTab === 'banking' ? 'active-pill' : ''}`}
-              onClick={() => selectTab('banking')}
-            >
-              <Landmark size={16} />
-              <span>Banking</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'cashups' ? 'active-pill' : ''}`}
-            onClick={() => selectTab('cashups')}
-          >
-            <Wallet size={16} />
-            <span>Till Cash-Ups</span>
-          </button>
-
-          {/* Staff & Payroll */}
-          {!isCashier && (store.settings.activeModules?.staff_payroll ?? true) && (
-            <>
-              <div className="nav-section-label">Staff & Payroll</div>
-              <button
-                type="button"
-                className={`nav-item ${activeTab === 'staff' ? 'active-pill' : ''}`}
-                onClick={() => selectTab('staff')}
-              >
-                <UserPlus size={16} />
-                <span>Staff</span>
-              </button>
-              <button
-                type="button"
-                className={`nav-item ${activeTab === 'daily_register' ? 'active-pill' : ''}`}
-                onClick={() => selectTab('daily_register')}
-                title="Daily register — Who came in today"
-              >
-                <CalendarCheck size={16} />
-                <span>Daily register</span>
-              </button>
-              <button
-                type="button"
-                className={`nav-item ${activeTab === 'advances_loans' ? 'active-pill' : ''}`}
-                onClick={() => selectTab('advances_loans')}
-              >
-                <PiggyBank size={16} />
-                <span>Advances & loans</span>
-              </button>
-              <button
-                type="button"
-                className={`nav-item ${activeTab === 'payroll' ? 'active-pill' : ''}`}
-                onClick={() => selectTab('payroll')}
-              >
-                <Banknote size={16} />
-                <span>Payroll</span>
-              </button>
-            </>
-          )}
-
-          {/* Accounting & Reports */}
-          {!isCashier && (store.settings.activeModules?.accounting ?? true) && (
-            <>
-              <div className="nav-section-label">Accounting & Reports</div>
-              <button
-                type="button"
-                className={`nav-item ${activeTab === 'books' ? 'active-pill' : ''}`}
-                onClick={() => selectTab('books')}
-              >
-                <BookOpen size={16} />
-                <span>Reports & Books</span>
-              </button>
-              <button
-                type="button"
-                className={`nav-item ${activeTab === 'insights' ? 'active-pill' : ''}`}
-                onClick={() => selectTab('insights')}
-              >
-                <BarChart3 size={16} />
-                <span>Overview</span>
-              </button>
-            </>
-          )}
-
-          {/* System */}
-          <div className="nav-section-label">System</div>
-          {!isCashier && (
-            <button
-              type="button"
-              className={`nav-item ${activeTab === 'active_modules' ? 'active-pill' : ''}`}
-              onClick={() => selectTab('active_modules')}
-            >
-              <Sliders size={16} />
-              <span>Active Modules</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'settings' ? 'active-pill' : ''}`}
-            onClick={() => selectTab('settings')}
-          >
-            <Settings size={16} />
-            <span>Settings</span>
-          </button>
-          {!isCashier && (
-            <>
-              <button
-                type="button"
-                className={`nav-item ${activeTab === 'customisation' ? 'active-pill' : ''}`}
-                onClick={() => selectTab('customisation')}
-              >
-                <Palette size={16} />
-                <span>Customisation</span>
-              </button>
-              <button
-                type="button"
-                className={`nav-item ${activeTab === 'users_roles' ? 'active-pill' : ''}`}
-                onClick={() => selectTab('users_roles')}
-              >
-                <Users size={16} />
-                <span>Users & roles</span>
-              </button>
-              <button
-                type="button"
-                className={`nav-item ${activeTab === 'audit_backup' ? 'active-pill' : ''}`}
-                onClick={() => selectTab('audit_backup')}
-              >
-                <ShieldCheck size={16} />
-                <span>Audit log & backup</span>
-              </button>
-              <button
-                type="button"
-                className={`nav-item ${activeTab === 'migration' ? 'active-pill' : ''}`}
-                onClick={() => selectTab('migration')}
-              >
-                <ArrowRightLeft size={16} />
-                <span>Import Data</span>
-              </button>
-            </>
-          )}
+          {main('pos', <ShoppingCart size={16} />, 'Point of Sale (Till)')}
+          {main('inventory', <Package size={16} />, 'Inventory', lowStockCount)}
+          {main('stock_take', <ClipboardCheck size={16} />, 'Stock Take')}
+          {SALES_MENU.some((i) => may(i.id)) && <button type="button" className="nav-group-toggle" aria-expanded={salesOpen} onClick={() => setSalesOpen((v) => !v)}>{salesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<ShoppingCart size={15} /><span>Sales</span></button>}
+          {salesOpen && <div className="nav-submenu">{menu(SALES_MENU)}</div>}
+          {PURCHASES_MENU.some((i) => may(i.id)) && <button type="button" className="nav-group-toggle" aria-expanded={purchasesOpen} onClick={() => setPurchasesOpen((v) => !v)}>{purchasesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<ShoppingBag size={15} /><span>Purchases</span></button>}
+          {purchasesOpen && <div className="nav-submenu">{menu(PURCHASES_MENU)}</div>}
+          {OTHER_MENU.filter((g) => g.items.some((i) => may(i.id))).map((g) => <React.Fragment key={g.items[0].id}><div className="nav-section-label">{g.heading}</div>{g.items.map((i) => <React.Fragment key={i.id}>{main(i.id, i.icon, i.label)}</React.Fragment>)}</React.Fragment>)}
         </nav>
-
-        <div className="sidebar-footer">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-            <span style={{ fontWeight: 600, color: '#e5ebf0', fontSize: 12, textTransform: 'capitalize' }}>
-              {store.currentRole}
-            </span>
-            {store.isPreview && (
-              <select
-                aria-label="Preview role"
-                value={store.previewRole}
-                onChange={(e) => {
-                  const next = e.target.value as UserRole;
-                  store.setPreviewRole(next);
-                  if (next === 'cashier') setActiveTab('pos');
-                }}
-                style={{
-                  background: '#212c36',
-                  color: '#f5f7f9',
-                  border: '1px solid rgba(255,255,255,0.16)',
-                  borderRadius: 5,
-                  fontSize: 11,
-                  padding: '2px 5px',
-                }}
-              >
-                <option value="owner">Owner View</option>
-                <option value="cashier">Teller View</option>
-              </select>
-            )}
-          </div>
-          <div className="mono" style={{ fontSize: 11 }}>
-            {formatShopRateSummary(store.settings)}
-          </div>
-        </div>
+        <div className="sidebar-footer"><div className="mono" style={{ fontSize: 11 }}>{formatShopRateSummary(s)}</div></div>
       </aside>
 
-      {/* Main Content */}
       <div className="erp-main">
         <header className="erp-topbar">
-          <div className="topbar-left">
-            <button
-              type="button"
-              className="mobile-menu-btn"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="Toggle navigation"
-            >
-              {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
-            </button>
-            <div className="page-title-block">
-              <h1>{PAGE_TITLES[activeTab]}</h1>
-            </div>
-          </div>
-
+          <div className="topbar-left"><button type="button" className="mobile-menu-btn" onClick={() => setMobileMenuOpen((v) => !v)} aria-label="Menu">{mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}</button><div className="page-title-block"><h1>{PAGE_TITLES[activeTab]}</h1></div></div>
           <div className="topbar-right">
-            <div className="no-print" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              {activeTab !== 'pos' && (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => selectTab('pos')}
-                >
-                  <Plus size={13} /> Sale
-                </button>
-              )}
-              {!isCashier && activeTab !== 'bills' && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => selectTab('bills')}
-                >
-                  <Plus size={13} /> Bill
-                </button>
-              )}
-              {!isCashier && activeTab !== 'books' && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => selectTab('books')}
-                >
-                  Reports
-                </button>
-              )}
-            </div>
-
-            <div className="currency-switch" title="Display Currency">
-              <button
-                type="button"
-                className={`currency-btn ${displayCurrency === 'USD' ? 'active' : ''}`}
-                onClick={() => setDisplayCurrency('USD')}
-              >
-                USD
-              </button>
-              <button
-                type="button"
-                className={`currency-btn ${displayCurrency === 'ZWG' ? 'active' : ''}`}
-                onClick={() => setDisplayCurrency('ZWG')}
-              >
-                ZWG
-              </button>
-            </div>
-
-            {store.user ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
-                  {store.user.displayName || store.user.email}
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => signOutUser()}
-                >
-                  <LogOut size={13} /> Sign Out
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-dark btn-sm"
-                onClick={() => store.ensureAuthenticated()}
-              >
-                <LogIn size={14} /> Sign in
-              </button>
-            )}
+            {activeTab !== 'pos' && may('pos') && <button type="button" className="btn btn-primary btn-sm hide-phone" onClick={() => selectTab('pos')}><Plus size={13} /> Sale</button>}
+            <div className="currency-switch" title="Show money in">{s.currencies.filter((c) => c.active && (c.code === 'USD' || s.rates[c.code])).map((c) => <button key={c.code} type="button" aria-pressed={displayCurrency === c.code} className={`currency-btn ${displayCurrency === c.code ? 'active' : ''}`} onClick={() => setDisplayCurrency(c.code)}>{c.code === 'USD' ? 'US$' : c.name}</button>)}</div>
+            {PRACTICE && <select className="select" aria-label="Practise as" style={{ width: 'auto' }} value={store.person?.id} onChange={(e) => { practiceTools().become(e.target.value); void store.signedIn(); }}>{practiceTools().PEOPLE.map((p) => <option key={p.id} value={p.id}>{p.name}, {p.role}</option>)}{!practiceTools().PEOPLE.some((p) => p.id === store.person?.id) && <option value={store.person?.id}>{store.userName}</option>}</select>}
+            <button type="button" className="btn btn-sm" onClick={() => setMine(true)}><UserCheck size={13} /> {store.userName || 'Me'}</button>
+            <button type="button" className="btn btn-sm" onClick={() => void store.leave()} aria-label="Sign out"><LogOut size={13} /></button>
           </div>
         </header>
 
-        {store.pendingInvites.length > 0 && (
-          <div className="preview-banner no-print" style={{ background: '#ebf4fa', borderColor: '#bdd9ed', color: '#133d5c' }}>
-            <span>
-              <UserCheck size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-              Invitation to join{' '}
-              <strong>{store.pendingInvites.map((inv) => inv.orgName).join(', ')}</strong>
-            </span>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {store.pendingInvites.map((inv) => (
-                <button
-                  key={inv.id}
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  onClick={async () => {
-                    const ok = await store.acceptInvitation(inv);
-                    if (ok) notify(`Joined ${inv.orgName} as ${inv.role}.`);
-                  }}
-                >
-                  Accept ({inv.role})
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {store.isPreview && (
-          <div className="preview-banner no-print">
-            <span>
-              <strong>Demo Company</strong> — Sign in with Google to save your own company books, inventory, and payroll.
-            </span>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <button
-                type="button"
-                className="btn btn-sm btn-primary"
-                onClick={() => store.ensureAuthenticated()}
-              >
-                <LogIn size={13} /> Sign in with Google
-              </button>
-              {(store.needsExternalBrowser || isEmbeddedIframe()) &&
-                standaloneUrl && (
-                  <a
-                    href={standaloneUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-sm"
-                  >
-                    <ExternalLink size={13} /> Open in Browser
-                  </a>
-                )}
-            </div>
-          </div>
-        )}
-
-        {showEmptyWorkspacePrompt && (
-          <div className="preview-banner no-print" style={{ background: '#e9f6f0', borderColor: '#b7e3ce', color: '#134e35' }}>
-            <span>
-              <strong>Company Ready</strong> — Import from Zoho/QuickBooks/Excel or load sample items.
-            </span>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-sm btn-dark"
-                onClick={() => selectTab('migration')}
-              >
-                <ArrowRightLeft size={13} /> Import Data
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-success"
-                disabled={store.seeding}
-                onClick={async () => {
-                  const ok = await store.seedSampleData();
-                  if (ok) notify('Loaded sample company data.');
-                }}
-              >
-                <Database size={13} />
-                {store.seeding ? 'Loading...' : 'Load Sample Data'}
-              </button>
-            </div>
-          </div>
-        )}
+        {PRACTICE && <div className="preview-banner no-print"><span><b>Practice company.</b> Made-up people and figures, kept only in this browser. The rules are the real ones.</span><span style={{ display: 'flex', gap: 8 }}><button className="btn btn-sm" onClick={() => { pretendOffline(!isPretending()); }}>{store.online ? 'Pretend the internet is off' : 'Turn the internet back on'}</button><button className="btn btn-sm" onClick={() => window.confirm('Start the practice company again from the beginning?') && void practiceTools().reset()}>Start again</button></span></div>}
+        {store.pendingInvites.map((i) => <div key={i.id} className="preview-banner no-print"><span>You are invited to join <b>{i.orgName}</b> as {i.role}.</span><button type="button" className="btn btn-sm btn-primary" onClick={() => void store.acceptInvitation(i)}>Join</button></div>)}
 
         <main className="erp-content">
-          {store.syncError && (
-            <div className="alert-banner" role="alert">
-              <span>{store.syncError}</span>
-              <div style={{ display: 'flex', gap: 8 }}>
-                {store.needsExternalBrowser && standaloneUrl && (
-                  <a href={standaloneUrl} target="_blank" rel="noopener noreferrer" className="btn btn-sm">
-                    <ExternalLink size={13} /> Open in Browser
-                  </a>
-                )}
-                <button type="button" className="btn btn-sm" onClick={() => store.setSyncError(null)}>
-                  Dismiss
-                </button>
-              </div>
-            </div>
-          )}
+          {store.syncError && <div className="alert-banner" role="alert"><span>{store.syncError}</span><button type="button" className="btn btn-sm" onClick={() => store.setSyncError(null)}>Close</button></div>}
+          {!store.online && <div className="alert-banner" role="status"><span><WifiOff size={15} style={{ verticalAlign: -3 }} /> <b>No internet.</b> You can keep selling. Everything else waits until it is back.</span></div>}
+          {store.queued.length > 0 && <div className="alert-banner" role="status"><span><b>{store.queued.length}</b> waiting to send from this device.{stuck.length > 0 && <> {stuck.map((q) => <span key={q.id} style={{ display: 'block' }}>{q.show?.customerName || q.show?.shiftNumber || 'Till'}: {q.problem} <button className="btn btn-sm" onClick={() => window.confirm('Remove this for good? Only do this if it was entered another way.') && void store.discardQueued(q.id)}>Remove</button></span>)}</>}</span><button type="button" className="btn btn-sm" disabled={!store.online} onClick={() => void store.retryQueue()}>Send now</button></div>}
+          {store.loaded && !s.exchangeRate && can('rates.edit') && <div className="alert-banner"><span>Set today's ZiG rate before taking ZiG.</span><button className="btn btn-sm" onClick={() => selectTab('settings')}>Open Settings</button></div>}
+          {store.loaded && store.products.length === 0 && can('import') && activeTab !== 'migration' && <div className="preview-banner"><span><b>Your company is ready.</b> Bring your items in from Zoho Books or Excel, or add them one by one.</span><button className="btn btn-sm btn-primary" onClick={() => selectTab('migration')}>Import data</button></div>}
 
-          {!store.isOnline && (
-            <div className="alert-banner" role="alert" style={{ background: 'var(--warning-soft)', color: 'var(--warning)', borderColor: '#f0d8a8' }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                <WifiOff size={15} />
-                <strong>Offline:</strong> Changes will sync once internet reconnects.
-              </span>
-            </div>
-          )}
-
-          {(activeTab === 'pos' || activeTab === 'sales_receipts') && (
-            <PosView
-              settings={store.settings}
-              displayCurrency={displayCurrency}
-              currentRole={store.currentRole}
-              products={store.products}
-              sales={store.sales}
-              contractors={store.contractors}
-              initialCart={pendingPosCart}
-              onClearInitialCart={() => setPendingPosCart(undefined)}
-              onRecordSale={store.recordSale}
-              onVoidOrReturnSale={store.voidOrReturnSale}
-              onCreateDeliveryNote={store.saveTradeDocument}
-              onNotify={notify}
-            />
-          )}
-
-          {activeTab === 'inventory' && (
-            <InventoryView
-              settings={store.settings}
-              displayCurrency={displayCurrency}
-              products={store.products}
-              stockTransfers={store.stockTransfers}
-              isCashier={isCashier}
-              onSaveProduct={store.saveProduct}
-              onDeleteProduct={store.deleteProduct}
-              onTransferStock={store.transferStock}
-              onUnpackBulkStock={store.unpackBulkStock}
-              onNotify={notify}
-            />
-          )}
-
-          {activeTab === 'customers' && (
-            <ContractorsView
-              settings={store.settings}
-              displayCurrency={displayCurrency}
-              contractors={store.contractors}
-              sales={store.sales}
-              creditNotes={store.creditNotes}
-              payments={store.payments}
-              onSaveContractor={store.saveContractor}
-              onNotify={notify}
-            />
-          )}
-
-          {activeTab === 'quotes' && (
-            <DocumentsView
-              settings={store.settings}
-              displayCurrency={displayCurrency}
-              documents={store.documents}
-              products={store.products}
-              onSaveDocument={store.saveTradeDocument}
-              onUpdateStatus={store.updateTradeDocumentStatus}
-              onLoadQuoteToPos={handleLoadQuoteToPos}
-              onConvertQuoteToInvoice={store.convertQuoteToInvoice}
-              onNavigate={selectTab}
-              onNotify={notify}
-            />
-          )}
-
-          {(activeTab === 'invoices' ||
-            activeTab === 'recurring_invoices' ||
-            activeTab === 'payments_received' ||
-            activeTab === 'credit_notes') && (
-            <SalesLedgerView
-              mode={activeTab}
-              settings={store.settings}
-              displayCurrency={displayCurrency}
-              sales={store.sales}
-              products={store.products}
-              bankAccounts={store.bankAccounts}
-              contractors={store.contractors}
-              payments={store.payments}
-              creditNotes={store.creditNotes}
-              recurringTemplates={store.recurringTemplates}
-              onRecordSale={store.recordSale}
-              onRecordInvoicePayment={store.recordInvoicePayment}
-              onRecordPayment={store.recordPayment}
-              onSaveCreditNote={store.saveCreditNote}
-              onApplyCreditNote={store.applyCreditNote}
-              onSaveRecurring={store.saveRecurringTemplate}
-              onRunRecurring={store.runRecurringTemplate}
-              onNewInvoice={() => selectTab('pos')}
-              onNotify={notify}
-            />
-          )}
-
-          {(activeTab === 'vendors' || activeTab === 'purchase_orders') && (
-            <ProcurementView
-              settings={store.settings}
-              displayCurrency={displayCurrency}
-              suppliers={store.suppliers}
-              purchaseOrders={store.purchaseOrders}
-              products={store.products}
-              bills={store.bills}
-              payments={store.payments}
-              onSaveSupplier={store.saveSupplier}
-              onSavePo={store.savePurchaseOrder}
-              onReceivePo={store.receivePurchaseOrder}
-              onConvertPoToBill={store.convertPoToBill}
-              onNavigate={selectTab}
-              onNotify={notify}
-            />
-          )}
-
-          {(activeTab === 'bills' ||
-            activeTab === 'recurring_bills' ||
-            activeTab === 'recurring_expenses' ||
-            activeTab === 'payments_made' ||
-            activeTab === 'vendor_credits') && (
-            <PurchasesLedgerView
-              mode={activeTab}
-              settings={store.settings}
-              displayCurrency={displayCurrency}
-              suppliers={store.suppliers}
-              bills={store.bills}
-              payments={store.payments}
-              creditNotes={store.creditNotes}
-              recurringTemplates={store.recurringTemplates}
-              onSaveBill={store.saveBill}
-              onRecordPayment={store.recordPayment}
-              onSaveCreditNote={store.saveCreditNote}
-              onApplyCreditNote={store.applyCreditNote}
-              onSaveRecurring={store.saveRecurringTemplate}
-              onRunRecurring={store.runRecurringTemplate}
-              onNotify={notify}
-            />
-          )}
-
-          {(activeTab === 'expenses' || activeTab === 'cashups') && (
-            <CashUpsView
-              settings={store.settings}
-              displayCurrency={displayCurrency}
-              shifts={store.shifts}
-              expenses={store.expenses}
-              sales={store.sales}
-              currentUserName={
-                store.user?.displayName || store.user?.email || 'Teller'
-              }
-              onSaveShift={store.saveShift}
-              onSaveExpense={store.saveExpense}
-              onNotify={notify}
-            />
-          )}
-
-          {activeTab === 'banking' && (
-            <BankingView
-              bankAccounts={store.bankAccounts}
-              bankTransactions={store.bankTransactions}
-              settings={store.settings}
-              displayCurrency={displayCurrency}
-              onSaveAccount={store.saveBankAccount}
-              onRecordTransaction={store.recordBankTransaction}
-              onToggleReconciled={store.toggleBankReconciled}
-              onNotify={notify}
-            />
-          )}
-
-          {activeTab === 'boq' && (
-            <BoqView
-              settings={store.settings}
-              displayCurrency={displayCurrency}
-              boqs={store.boqs}
-              products={store.products}
-              contractors={store.contractors}
-              onSaveBoq={store.saveBoq}
-              onDeleteBoq={store.deleteBoq}
-              onConvertToQuote={store.saveTradeDocument}
-              onSendToPos={handleSendBoqToPos}
-              onNotify={notify}
-            />
-          )}
-
-          {activeTab === 'rfq_matcher' && (
-            <RfqMatcherView
-              products={store.products}
-              settings={store.settings}
-              displayCurrency={displayCurrency}
-              onApproveAndCreate={store.approveRfqAndCreateStock}
-              onNavigate={selectTab}
-              onNotify={notify}
-            />
-          )}
-
-          {(activeTab === 'staff' || activeTab === 'payroll') && (
-            <PayrollView
-              initialTab={activeTab === 'staff' ? 'employees' : 'runs'}
-              settings={store.settings}
-              displayCurrency={displayCurrency}
-              employees={store.employees}
-              payRuns={store.payRuns}
-              onSaveEmployee={store.saveEmployee}
-              onDeleteEmployee={store.deleteEmployee}
-              onRunPayroll={store.runPayroll}
-              onNotify={notify}
-            />
-          )}
-
-          {(activeTab === 'daily_register' || activeTab === 'advances_loans') && (
-            <StaffHubView
-              mode={activeTab}
-              settings={store.settings}
-              displayCurrency={displayCurrency}
-              employees={store.employees}
-              attendance={store.attendance}
-              staffAdvances={store.staffAdvances}
-              onSaveAttendance={store.saveAttendance}
-              onSaveAdvance={store.saveStaffAdvance}
-              onRepayAdvance={store.repayStaffAdvance}
-              onNotify={notify}
-            />
-          )}
-
-          {activeTab === 'books' && (
-            <BooksView
-              settings={store.settings}
-              displayCurrency={displayCurrency}
-              products={store.products}
-              sales={store.sales}
-              expenses={store.expenses}
-              contractors={store.contractors}
-              purchaseOrders={store.purchaseOrders}
-              bills={store.bills}
-              creditNotes={store.creditNotes}
-              payments={store.payments}
-              chartAccounts={store.chartAccounts}
-              shifts={store.shifts}
-              journals={store.journals}
-              stockAdjustments={store.stockAdjustments}
-              activityLogs={store.activityLogs}
-              onSaveJournal={store.saveJournal}
-              onRecordAdjustment={store.recordStockAdjustment}
-              onSaveChartAccount={store.saveChartAccount}
-              onNotify={notify}
-            />
-          )}
-
-          {activeTab === 'insights' && (
-            <InsightsView
-              settings={store.settings}
-              displayCurrency={displayCurrency}
-              products={store.products}
-              sales={store.sales}
-              boqs={store.boqs}
-              contractors={store.contractors}
-              purchaseOrders={store.purchaseOrders}
-              onNavigate={selectTab}
-            />
-          )}
-
-          {(activeTab === 'active_modules' ||
-            activeTab === 'customisation' ||
-            activeTab === 'users_roles' ||
-            activeTab === 'audit_backup') && (
-            <SystemHubView
-              mode={activeTab}
-              settings={store.settings}
-              activeOrg={store.activeOrg}
-              currentRole={store.currentRole}
-              activityLogs={store.activityLogs}
-              backupPayload={{
-                settings: store.settings,
-                products: store.products,
-                sales: store.sales,
-                boqs: store.boqs,
-                contractors: store.contractors,
-                suppliers: store.suppliers,
-                purchaseOrders: store.purchaseOrders,
-                bills: store.bills,
-                creditNotes: store.creditNotes,
-                payments: store.payments,
-                expenses: store.expenses,
-                employees: store.employees,
-                payRuns: store.payRuns,
-                attendance: store.attendance,
-                staffAdvances: store.staffAdvances,
-                bankAccounts: store.bankAccounts,
-                bankTransactions: store.bankTransactions,
-                journals: store.journals,
-              }}
-              onSaveSettings={store.saveSettings}
-              onCreateOrganization={store.createOrganization}
-              onInviteMember={store.inviteMember}
-              onUpdateMemberRole={store.updateMemberRole}
-              onNavigate={selectTab}
-              onNotify={notify}
-            />
-          )}
-
-          {activeTab === 'migration' && (
-            <MigrationView
-              settings={store.settings}
-              products={store.products}
-              contractors={store.contractors}
-              suppliers={store.suppliers}
-              onBulkImport={store.bulkImportRecords}
-              onNotify={notify}
-            />
-          )}
-
-          {activeTab === 'settings' && (
-            <SettingsView
-              settings={store.settings}
-              activeOrg={store.activeOrg}
-              currentRole={store.currentRole}
-              seeding={store.seeding}
-              onSaveSettings={store.saveSettings}
-              onCreateOrganization={store.createOrganization}
-              onInviteMember={store.inviteMember}
-              onUpdateMemberRole={store.updateMemberRole}
-              onSeedSampleData={store.seedSampleData}
-              onNavigate={selectTab}
-              onNotify={notify}
-            />
-          )}
+          {!store.loaded ? <Empty title="Getting your company ready…" /> : !may(activeTab) ? <Empty title="This screen is not open to you">Ask the owner if you need it.</Empty> : <React.Fragment key={store.activeOrgId}>
+            {(activeTab === 'pos' || activeTab === 'sales_receipts') && <PosView key={activeTab} receiptsOnly={activeTab === 'sales_receipts'} initialCart={cart} quote={quote} onClearInitialCart={() => { setCart(undefined); setQuote(undefined); }} />}
+            {activeTab === 'inventory' && <InventoryView />}
+            {activeTab === 'stock_take' && <StockTakeView />}
+            {activeTab === 'customers' && <ContractorsView />}
+            {activeTab === 'quotes' && <DocumentsView onLoadQuoteToPos={handleLoadQuoteToPos} />}
+            {(activeTab === 'invoices' || activeTab === 'recurring_invoices' || activeTab === 'payments_received' || activeTab === 'credit_notes') && <SalesLedgerView mode={activeTab} />}
+            {(activeTab === 'vendors' || activeTab === 'purchase_orders') && <ProcurementView mode={activeTab} />}
+            {activeTab === 'po_upload' && <PoUpload />}
+            {(activeTab === 'bills' || activeTab === 'recurring_bills' || activeTab === 'recurring_expenses' || activeTab === 'payments_made' || activeTab === 'vendor_credits') && <PurchasesLedgerView mode={activeTab} />}
+            {(activeTab === 'expenses' || activeTab === 'cashups') && <CashUpsView mode={activeTab} />}
+            {activeTab === 'banking' && <BankingView />}
+            {activeTab === 'boq' && <BoqView onSendToPos={handleSendBoqToPos} />}
+            {activeTab === 'calculator' && <CalculatorView onSell={toTill} />}
+            {activeTab === 'rfq_matcher' && <RfqMatcherView />}
+            {(activeTab === 'staff' || activeTab === 'payroll') && <PayrollView mode={activeTab} />}
+            {(activeTab === 'daily_register' || activeTab === 'advances_loans') && <StaffHubView mode={activeTab} />}
+            {activeTab === 'books' && <BooksView />}
+            {activeTab === 'insights' && <InsightsView />}
+            {(activeTab === 'active_modules' || activeTab === 'customisation' || activeTab === 'users_roles' || activeTab === 'audit_backup') && <SystemHubView mode={activeTab} />}
+            {activeTab === 'texts' && <Texts onPoint={() => setPoint(true)} />}
+            {activeTab === 'migration' && <MigrationView />}
+            {activeTab === 'settings' && <SettingsView />}
+          </React.Fragment>}
         </main>
       </div>
-
-      {toast && <div className="toast">{toast}</div>}
+      {toast && <div className="toast" role="status">{toast}</div>}
+      {store.asking && <Approve ask={store.asking} />}
+      {store.needTill && <OpenTill onClose={() => store.setNeedTill(false)} />}
+      {mine && <MyLogin onClose={() => setMine(false)} />}
+      {point && <PointToEdit onStop={() => setPoint(false)} />}
     </div>
+    </ErpContext.Provider>
   );
 };

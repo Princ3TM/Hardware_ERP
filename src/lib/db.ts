@@ -1,0 +1,111 @@
+// The one way to the database. Every screen asks through call(). It is either Supabase (the real company) or a practice company inside this browser.
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type * as Practice from './practice';
+
+const env = import.meta.env;
+export const PRACTICE = !env.VITE_SUPABASE_URL;
+
+/** No internet, or the server is not answering. Nothing is wrong with what was typed. */
+export class NetError extends Error {}
+export class SignedOut extends Error {}
+/** The rules said no. `code` tells the screen what to do next (approval, open a till, and so on). */
+export class RuleError extends Error {
+  code: string; detail: unknown;
+  constructor(message: string, code = '', detail: unknown = null) { super(message); this.code = code; this.detail = detail; }
+}
+export interface Person { id: string; name: string; email: string }
+
+let sb: SupabaseClient | null = null;
+let practice: typeof Practice | null = null;
+export const supabase = () => (sb ??= createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_KEY, { auth: { flowType: 'pkce' } }));
+export const practiceTools = () => practice!;
+export async function startPractice(say: (t: string) => void) { practice = await import('./practice'); await practice.boot(say); }
+
+let pretendOff = false;
+const watchers = new Set<() => void>();
+export const isOnline = () => !pretendOff && (PRACTICE || navigator.onLine);
+export const pretendOffline = (v: boolean) => { pretendOff = v; watchers.forEach((f) => f()); };
+export const isPretending = () => pretendOff;
+export function watchNet(f: () => void) {
+  watchers.add(f); window.addEventListener('online', f); window.addEventListener('offline', f);
+  return () => { watchers.delete(f); window.removeEventListener('online', f); window.removeEventListener('offline', f); };
+}
+
+const parse = (d: unknown) => { try { return typeof d === 'string' ? JSON.parse(d) : d; } catch { return d; } };
+export async function call<T = any>(fn: string, p: Record<string, unknown> = {}): Promise<T> {
+  if (!isOnline()) throw new NetError('No internet');
+  if (PRACTICE) return practice!.run(fn, p) as Promise<T>;
+  let timer = 0;
+  const gone = new Promise<never>((_, bad) => { timer = window.setTimeout(() => bad(new NetError('The internet is too slow')), 20000); });
+  let r;
+  try { r = await Promise.race([supabase().rpc('bf', { fn, p }), gone]); } catch (e) { throw e instanceof NetError ? e : new NetError('No internet'); } finally { clearTimeout(timer); }
+  if (!r.error) return r.data as T;
+  const c = r.error.code || '';
+  if (c === '28000' || r.status === 401 || /^PGRST30/.test(c)) throw new SignedOut('Please sign in again');
+  if (c === 'P0001' || c === '42501' || /^(BF|2[23])/.test(c)) throw new RuleError(r.error.message, c, parse(r.error.details));
+  throw new NetError('The server did not answer');
+}
+
+// ---- signing in ----
+export async function currentPerson(): Promise<Person | null> {
+  if (PRACTICE) return practice!.current();
+  const { data } = await supabase().auth.getSession(); const u = data.session?.user;
+  return u ? { id: u.id, name: '', email: u.email || '' } : null;
+}
+export async function signIn(id: string, password: string): Promise<void> {
+  if (PRACTICE) return practice!.signIn(id, password);
+  if (id.includes('@')) { const { error } = await supabase().auth.signInWithPassword({ email: id.trim().toLowerCase(), password }); if (error) throw new Error(/fetch/i.test(error.message) ? 'No internet' : 'The email or password is not right'); return; }
+  const r = await staff('login', { mobile: id, password });
+  const { error } = await supabase().auth.setSession(r.session); if (error) throw new Error('Could not sign in. Try again');
+}
+export const signOut = async () => { if (PRACTICE) practice!.signOut(); else await supabase().auth.signOut(); };
+export async function forgotPassword(email: string) {
+  if (PRACTICE) return;
+  const { error } = await supabase().auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: window.location.origin + window.location.pathname });
+  if (error) throw new Error(/rate|seconds/i.test(error.message) ? 'Wait a minute, then try again' : 'The email could not be sent. Try again later');
+}
+export async function changePassword(password: string) {
+  if (password.length < 8) throw new Error('Use at least 8 letters or numbers');
+  if (PRACTICE) return practice!.changePassword(password);
+  const { error } = await supabase().auth.updateUser({ password });
+  if (error) throw new Error(/different/i.test(error.message) ? 'Choose a password you have not used before' : /weak|leak|pwned/i.test(error.message) ? 'That password is too easy to guess' : 'The password could not be saved. Try again');
+}
+export async function signUp(email: string, password: string): Promise<boolean> {
+  if (PRACTICE) throw new Error('This is the practice company');
+  const { data, error } = await supabase().auth.signUp({ email: email.trim().toLowerCase(), password });
+  if (error) throw new Error(/disabled|not allowed/i.test(error.message) ? 'New sign-ups are switched off. Ask the owner to add you' : error.message);
+  return !!data.session;
+}
+/** things only the server may do: make a login, reset a password, sign in with a mobile number */
+export async function staff(action: 'login' | 'add' | 'reset' | 'move_email', body: Record<string, unknown>): Promise<any> {
+  if (PRACTICE) return practice!.staff(action, body);
+  const { data, error } = await supabase().functions.invoke('staff', { body: { action, ...body } });
+  if (error) { let why = 'The server did not answer. Try again'; try { why = (await (error as any).context.json()).why || why; } catch { /* keep the plain message */ } throw new Error(why); }
+  return data;
+}
+
+// ---- photos and documents ----
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
+/** makes a photo small enough to send over a phone connection */
+async function shrink(file: File): Promise<Blob> {
+  if (!file.type.startsWith('image/')) return file;
+  try {
+    const bmp = await createImageBitmap(file); const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+    const g = cv.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bmp, 0, 0, cv.width, cv.height);
+    return (await new Promise<Blob | null>((ok) => cv.toBlob(ok, 'image/jpeg', 0.78))) || file;
+  } catch { return file; }
+}
+export async function keepFile(org: string, forId: string, file: File) {
+  if (!isOnline()) throw new NetError('Attach the file when the internet is back');
+  if (!EXT[file.type]) throw new Error('Use a photo (JPG, PNG) or a PDF');
+  const blob = await shrink(file); if (blob.size > 6 * 1024 * 1024) throw new Error('That file is bigger than 6 MB');
+  const path = `${org}/${crypto.randomUUID()}.${EXT[blob.type] || 'jpg'}`;
+  if (PRACTICE) await practice!.putFile(path, blob);
+  else { const { error } = await supabase().storage.from('proofs').upload(path, blob, { contentType: blob.type }); if (error) throw new Error('The file could not be sent. Try again'); }
+  await call('file', { org, forId, path, name: file.name, mime: blob.type, size: blob.size });
+}
+export async function openFile(path: string): Promise<string> {
+  if (PRACTICE) return practice!.fileUrl(path);
+  const { data, error } = await supabase().storage.from('proofs').createSignedUrl(path, 300); if (error || !data) throw new Error('The file could not be opened'); return data.signedUrl;
+}

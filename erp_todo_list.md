@@ -95,7 +95,7 @@
 - [ ] **21. Cost Update on Receive PO (With Approval Confirmation)**
   - When receiving a PO with a different supplier unit cost, prompt for **explicit manager/owner confirmation** before updating the product's weighted average cost (and flag any SKU whose margin dropped below target).
 
-- [x] **22. Damaged / Breakage Write-Offs**
+- [ ] **22. Damaged / Breakage Write-Offs**
   - Quick write-off workflow for torn cement bags, broken tiles, or damaged stock that deducts branch inventory and posts the cost loss straight to `Breakage & Shrinkage` on the P&L.
 
 ---

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FileText, Paperclip, Printer, X } from 'lucide-react';
-import { keepFile, openFile } from '../lib/db';
+import { keepFile, openFile, PRACTICE } from '../lib/db';
 import { useErp } from '../lib/erp';
 import type { BankPlace, KeptFile } from '../types';
 import { bankLines } from '../utils/format';
@@ -67,11 +67,11 @@ function hoursLines(s: { erpConfig?: unknown }): string[] {
   for (let i = 0; i < 7; ) { let j = i; while (j < 6 && t(WEEK[j + 1]) === t(WEEK[i])) j++; out.push(`${WEEK[i].slice(0, 3)}${j > i ? ` to ${WEEK[j].slice(0, 3)}` : ''} ${t(WEEK[i])}`); i = j + 1; } return ['Open ' + out.join(', ')];
 }
 /** till rolls print edge to edge, office paper keeps a margin */
-function printPaper(narrow: boolean) { let el = document.getElementById('bf-page') as HTMLStyleElement | null; if (!el) { el = document.createElement('style'); el.id = 'bf-page'; document.head.appendChild(el); } el.textContent = `@page { margin: ${narrow ? '2mm' : '14mm'}; }`; window.print(); }
+function printPaper(narrow: boolean): boolean { let el = document.getElementById('bf-page') as HTMLStyleElement | null; if (!el) { el = document.createElement('style'); el.id = 'bf-page'; document.head.appendChild(el); } el.textContent = `@page { margin: ${narrow ? '2mm' : '14mm'}; }`; let began = false; const on = () => { began = true; }; window.addEventListener('beforeprint', on); window.print(); window.removeEventListener('beforeprint', on); return began; }
 
 /** anything printed or sent: the company's logo, name and details on top, and its bank details if wanted */
 export const Paper: React.FC<{ place: BankPlace; title: string; number?: string; meta?: [string, React.ReactNode][]; children: React.ReactNode; onClose: () => void; whatsapp?: string; receipt?: boolean; hideTax?: boolean; wide?: boolean }> = ({ place, title, number, meta, children, onClose, whatsapp, receipt, hideTax, wide }) => {
-  const { s } = useErp(); const [bank, setBank] = useState(!!s.showBank[place]); const [narrow, setNarrow] = useState(!!receipt); const lines = bank ? bankLines({ ...s, showBank: { [place]: true } }, place) : [];
+  const { s, notify } = useErp(); const [bank, setBank] = useState(!!s.showBank[place]); const [narrow, setNarrow] = useState(!!receipt); const lines = bank ? bankLines({ ...s, showBank: { [place]: true } }, place) : [];
   useEffect(() => { document.body.classList.add('paper-open'); const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; document.addEventListener('keydown', k); return () => { document.body.classList.remove('paper-open'); document.removeEventListener('keydown', k); }; }, []); // eslint-disable-line
   return createPortal(<div className="modal-backdrop paper-back"><div className="modal-card" style={{ maxWidth: narrow ? 420 : wide ? 980 : 760 }} role="dialog" aria-modal="true">
     <div className="modal-header no-print"><h3 style={{ margin: 0, fontSize: 16 }}>{title} {number}</h3><button type="button" className="btn btn-sm" onClick={onClose} aria-label="Close"><X size={14} /></button></div>
@@ -82,7 +82,7 @@ export const Paper: React.FC<{ place: BankPlace; title: string; number?: string;
       {(place === 'receipt' || place === 'invoice') && hoursLines(s).map((l) => <p key={l} className="paper-note">{l}</p>)}
       {(place === 'receipt' || place === 'invoice') && s.returnsPolicy && <p className="paper-note">{s.returnsPolicy}</p>}{s.receiptFooter && place !== 'report' && <p className="paper-note"><b>{s.receiptFooter}</b></p>}
     </div></div>
-    <div className="modal-footer no-print" style={{ flexWrap: 'wrap', gap: 8 }}>{s.bankAccounts.length > 0 && <label className="tick-line"><input type="checkbox" checked={bank} onChange={(e) => setBank(e.target.checked)} /> Bank details</label>}{(receipt || place === 'invoice') && <label className="tick-line"><input type="checkbox" checked={narrow} onChange={(e) => setNarrow(e.target.checked)} /> Till roll</label>}<span style={{ flex: 1 }} />{whatsapp && <a className="btn btn-success" href={whatsapp} target="_blank" rel="noopener noreferrer">Send by WhatsApp</a>}<button type="button" className="btn btn-primary" onClick={() => printPaper(narrow)}><Printer size={14} /> Print or save as PDF</button></div>
+    <div className="modal-footer no-print" style={{ flexWrap: 'wrap', gap: 8 }}>{s.bankAccounts.length > 0 && <label className="tick-line"><input type="checkbox" checked={bank} onChange={(e) => setBank(e.target.checked)} /> Bank details</label>}{(receipt || place === 'invoice') && <label className="tick-line"><input type="checkbox" checked={narrow} onChange={(e) => setNarrow(e.target.checked)} /> Till roll</label>}<span style={{ flex: 1 }} />{whatsapp && <a className="btn btn-success" href={whatsapp} target="_blank" rel="noopener noreferrer">Send by WhatsApp</a>}<button type="button" className="btn btn-primary" onClick={() => { if (!printPaper(narrow) && PRACTICE) notify('This practice page is not allowed to print. The real system prints.'); }}><Printer size={14} /> Print or save as PDF</button></div>
   </div></div>, document.body);
 };
 export const PaperTotals: React.FC<{ rows: [string, string, boolean?][] }> = ({ rows }) => <div className="paper-totals">{rows.map(([k, v, big]) => <div key={k} className={big ? 'big' : ''}><span>{k}</span><span className="mono">{v}</span></div>)}</div>;

@@ -1,3 +1,4 @@
+import { askFirst } from '../lib/ask';
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -47,7 +48,7 @@ export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> =
   const { boqs, contractors } = store;
   const products = store.products;
   const onSaveBoq = store.saveBoq;
-  const onDeleteBoq = async (id: string) => (window.confirm('Remove this bill of quantities?') ? store.deleteBoq(id) : false);
+  const onDeleteBoq = async (id: string) => ((await askFirst('Remove this bill of quantities?')) ? store.deleteBoq(id) : false);
   const money = (v: number) =>
     formatMoney(v, displayCurrency, settings.exchangeRate);
 

@@ -1,3 +1,4 @@
+import { askFirst } from '../lib/ask';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call, currentPerson, isOnline, NetError, PRACTICE, RuleError, SignedOut, signOut, staff, supabase, watchNet, type Person } from '../lib/db';
 import * as Q from '../lib/queue';
@@ -87,7 +88,7 @@ export function useErpStore(notify: (m: string) => void) {
     const body: Record<string, unknown> = { org: live.current.org, clientId: crypto.randomUUID(), ...p };
     for (let i = 0; i < 4; i++) try { const r = await call(fn, body); await refresh(); return r ?? {}; } catch (e) {
       if (e instanceof RuleError && e.code === 'BF001') { const id = await askApproval('A manager needs to approve this', e.detail as Need[]); if (!id) return null; body.approvalId = id; continue; }
-      if (e instanceof RuleError && e.code === 'BF005') { if (!window.confirm(e.message)) return null; body.sure = true; continue; } fail(e); return null; }
+      if (e instanceof RuleError && e.code === 'BF005') { if (!(await askFirst(e.message))) return null; body.sure = true; continue; } fail(e); return null; }
     return null;
   }, [askApproval, fail, refresh]);
   const ok = useCallback(async (fn: string, p: Record<string, unknown>) => (await act(fn, p)) !== null, [act]);
@@ -158,7 +159,7 @@ export function useErpStore(notify: (m: string) => void) {
     loadOlder: async () => { const from = new Date(new Date(live.current.snap.from || ymd()).getTime() - 365 * 864e5).toISOString().slice(0, 10); const org = live.current.org; try { take(await call('sync', { org, since: 0, from }), true, org); } catch (e) { fail(e); } },
   }), [act, fail, ok, openOrg, perms, refresh, take]);
 
-  const leave = useCallback(async () => { const u = live.current.user; const n = (await Q.waiting(live.current.org, u)).length; if (n && !window.confirm(`${n} sale(s) on this device have not been sent yet. They will wait here until you sign in again. Sign out?`)) return; await Q.forget(cacheKey()); await Q.forget(`me:${u}`); live.current.org = ''; live.current.snap = blank; setSnap(blank); await signOut(); setPerson(null); setMe(null); setStage('signin'); }, []);
+  const leave = useCallback(async () => { const u = live.current.user; const n = (await Q.waiting(live.current.org, u)).length; if (n && !(await askFirst(`${n} sale(s) on this device have not been sent yet. They will wait here until you sign in again. Sign out?`))) return; await Q.forget(cacheKey()); await Q.forget(`me:${u}`); live.current.org = ''; live.current.snap = blank; setSnap(blank); await signOut(); setPerson(null); setMe(null); setStage('signin'); }, []);
 
   return {
     ...go, act, stage, recovering, passwordDone: () => { setRecovering(false); void loadMe(); }, signedIn: loadMe, person, me, userName: snap.me.name || me?.name || '', leave,

@@ -1,0 +1,433 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  ClipboardCheck,
+  Minus,
+  Plus,
+  Search,
+} from 'lucide-react';
+import type {
+  CurrencyCode,
+  Product,
+  ShopSettings,
+  StockAdjustment,
+} from '../types';
+import { formatMoney, getBranchStock } from '../utils/format';
+import { ConfirmDialog } from './ConfirmDialog';
+
+interface StockTakeViewProps {
+  settings: ShopSettings;
+  displayCurrency: CurrencyCode;
+  products: Product[];
+  stockAdjustments: StockAdjustment[];
+  onPostStockTake: (params: {
+    branch: string;
+    entries: { product: Product; countedQty: number; reason: string }[];
+  }) => Promise<boolean>;
+  onNotify: (msg: string) => void;
+}
+
+export const StockTakeView: React.FC<StockTakeViewProps> = ({
+  settings,
+  displayCurrency,
+  products,
+  stockAdjustments,
+  onPostStockTake,
+  onNotify,
+}) => {
+  const money = (v: number) =>
+    formatMoney(v, displayCurrency, settings.exchangeRate);
+
+  const [branch, setBranch] = useState(settings.branches[0] || 'Main Yard');
+  const [category, setCategory] = useState('All');
+  const [search, setSearch] = useState('');
+  const [variancesOnly, setVariancesOnly] = useState(false);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [posting, setPosting] = useState(false);
+
+  const categories = useMemo(
+    () => ['All', ...Array.from(new Set(products.map((p) => p.category)))],
+    [products]
+  );
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products
+      .filter((p) => {
+        if (category !== 'All' && p.category !== category) return false;
+        if (
+          q &&
+          !p.name.toLowerCase().includes(q) &&
+          !p.sku.toLowerCase().includes(q) &&
+          !(p.barcode || '').toLowerCase().includes(q)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .map((p) => {
+        const sysQty = getBranchStock(p, branch);
+        const counted = counts[p.id];
+        const hasCount = counted !== undefined;
+        const delta = hasCount ? Number((counted - sysQty).toFixed(2)) : 0;
+        const valueImpact = Number((delta * p.costPrice).toFixed(2));
+        return { product: p, sysQty, counted, hasCount, delta, valueImpact };
+      })
+      .filter((r) => (!variancesOnly ? true : r.hasCount && r.delta !== 0));
+  }, [products, branch, category, search, counts, variancesOnly]);
+
+  const varianceEntries = useMemo(() => {
+    return products
+      .filter((p) => counts[p.id] !== undefined)
+      .map((p) => {
+        const sysQty = getBranchStock(p, branch);
+        const countedQty = Math.max(0, Number(counts[p.id]));
+        return {
+          product: p,
+          sysQty,
+          countedQty,
+          delta: Number((countedQty - sysQty).toFixed(2)),
+          reason: reasons[p.id]?.trim() || 'Physical stock take variance',
+        };
+      })
+      .filter((e) => e.delta !== 0);
+  }, [products, branch, counts, reasons]);
+
+  const stats = useMemo(() => {
+    const countedTotal = Object.keys(counts).length;
+    const shortages = varianceEntries.filter((e) => e.delta < 0).length;
+    const surpluses = varianceEntries.filter((e) => e.delta > 0).length;
+    const netImpact = varianceEntries.reduce(
+      (s, e) => s + e.delta * e.product.costPrice,
+      0
+    );
+    return { countedTotal, shortages, surpluses, netImpact };
+  }, [counts, varianceEntries]);
+
+  const setCountFor = (id: string, val: number) => {
+    setCounts((prev) => ({ ...prev, [id]: Math.max(0, val) }));
+  };
+
+  const handleConfirmPost = async () => {
+    setConfirmOpen(false);
+    if (varianceEntries.length === 0) return;
+    setPosting(true);
+    const ok = await onPostStockTake({
+      branch,
+      entries: varianceEntries.map((e) => ({
+        product: e.product,
+        countedQty: e.countedQty,
+        reason: e.reason,
+      })),
+    });
+    setPosting(false);
+    if (ok) {
+      setCounts({});
+      setReasons({});
+      onNotify(
+        `Posted stock take for ${branch}: ${varianceEntries.length} variance adjustment${varianceEntries.length === 1 ? '' : 's'} recorded.`
+      );
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="kpi-grid">
+        <div className="kpi-card">
+          <div className="kpi-label">Items Counted</div>
+          <div className="kpi-value">{stats.countedTotal}</div>
+          <div className="kpi-sub">out of {products.length} SKUs ({branch})</div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-label">Shortages Found</div>
+          <div className="kpi-value" style={{ color: stats.shortages > 0 ? 'var(--danger)' : 'var(--text-primary)' }}>
+            {stats.shortages}
+          </div>
+          <div className="kpi-sub">Counted lower than system</div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-label">Surpluses Found</div>
+          <div className="kpi-value" style={{ color: stats.surpluses > 0 ? 'var(--success)' : 'var(--text-primary)' }}>
+            {stats.surpluses}
+          </div>
+          <div className="kpi-sub">Counted higher than system</div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-label">Net Variance Impact</div>
+          <div
+            className="kpi-value mono"
+            style={{
+              color:
+                stats.netImpact < 0
+                  ? 'var(--danger)'
+                  : stats.netImpact > 0
+                    ? 'var(--success)'
+                    : 'var(--text-primary)',
+            }}
+          >
+            {stats.netImpact > 0 ? '+' : ''}
+            {money(stats.netImpact)}
+          </div>
+          <div className="kpi-sub">Valued at cost price</div>
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="panel-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ClipboardCheck size={18} color="#d45d1e" />
+            <div>
+              <h3 style={{ margin: 0 }}>Physical Stock Take — {branch}</h3>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                Enter counted quantities, review variances, and post adjustments atomically to Inventory & Audit Log
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={posting || varianceEntries.length === 0}
+            onClick={() => setConfirmOpen(true)}
+          >
+            <CheckCircle2 size={15} />{' '}
+            {posting
+              ? 'Posting...'
+              : `Post ${varianceEntries.length} Variance Adjustment${varianceEntries.length === 1 ? '' : 's'}`}
+          </button>
+        </div>
+
+        <div className="panel-body" style={{ paddingBottom: 10 }}>
+          <div className="toolbar" style={{ flexWrap: 'wrap' }}>
+            <select
+              className="select"
+              style={{ width: 175 }}
+              value={branch}
+              onChange={(e) => {
+                setBranch(e.target.value);
+                setCounts({});
+              }}
+            >
+              {settings.branches.map((b) => (
+                <option key={b} value={b}>
+                  Branch: {b}
+                </option>
+              ))}
+            </select>
+            <div className="search-wrap" style={{ flex: 1, minWidth: 200 }}>
+              <Search size={14} />
+              <input
+                className="input"
+                placeholder="Search SKU, barcode, or material..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <select
+              className="select"
+              style={{ width: 185 }}
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            >
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={variancesOnly}
+                onChange={(e) => setVariancesOnly(e.target.checked)}
+              />
+              Variances Only
+            </label>
+          </div>
+        </div>
+
+        <div className="table-wrap">
+          <table className="erp-table">
+            <thead>
+              <tr>
+                <th>SKU / Item</th>
+                <th className="num">System Qty</th>
+                <th style={{ width: 250 }}>Counted Qty (Thumb-Friendly)</th>
+                <th className="num">Variance</th>
+                <th className="num">Cost Impact</th>
+                <th>Reason / Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ product: p, sysQty, counted, hasCount, delta, valueImpact }) => (
+                <tr
+                  key={p.id}
+                  style={{
+                    background:
+                      hasCount && delta < 0
+                        ? 'rgba(191, 52, 38, 0.06)'
+                        : hasCount && delta > 0
+                          ? 'rgba(27, 115, 78, 0.06)'
+                          : undefined,
+                  }}
+                >
+                  <td>
+                    <div style={{ fontWeight: 600 }}>{p.name}</div>
+                    <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      {p.sku} · {p.category} · {p.unit}
+                    </div>
+                  </td>
+                  <td className="num mono" style={{ fontWeight: 700 }}>
+                    {sysQty}
+                  </td>
+                  <td>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-secondary"
+                        style={{ minWidth: 34, minHeight: 34, padding: 0 }}
+                        onClick={() => setCountFor(p.id, (hasCount ? counted : sysQty) - 1)}
+                        aria-label={`Decrease count for ${p.name}`}
+                      >
+                        <Minus size={14} />
+                      </button>
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        className="input mono"
+                        style={{ width: 82, textAlign: 'center', minHeight: 34 }}
+                        placeholder="—"
+                        value={hasCount ? counted : ''}
+                        onChange={(e) => {
+                          if (e.target.value === '') {
+                            setCounts((prev) => {
+                              const next = { ...prev };
+                              delete next[p.id];
+                              return next;
+                            });
+                          } else {
+                            setCountFor(p.id, Number(e.target.value));
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-secondary"
+                        style={{ minWidth: 34, minHeight: 34, padding: 0 }}
+                        onClick={() => setCountFor(p.id, (hasCount ? counted : sysQty) + 1)}
+                        aria-label={`Increase count for ${p.name}`}
+                      >
+                        <Plus size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ fontSize: 11.5, minHeight: 34 }}
+                        onClick={() => setCountFor(p.id, sysQty)}
+                      >
+                        Match
+                      </button>
+                    </div>
+                  </td>
+                  <td className="num mono" style={{ fontWeight: 700 }}>
+                    {!hasCount ? (
+                      <span style={{ color: 'var(--text-muted)' }}>—</span>
+                    ) : delta === 0 ? (
+                      <span className="badge badge-success">0</span>
+                    ) : (
+                      <span className={`badge ${delta < 0 ? 'badge-danger' : 'badge-info'}`}>
+                        {delta > 0 ? `+${delta}` : delta} {p.unit}
+                      </span>
+                    )}
+                  </td>
+                  <td className="num mono">
+                    {!hasCount || delta === 0 ? (
+                      '—'
+                    ) : (
+                      <span style={{ color: valueImpact < 0 ? 'var(--danger)' : 'var(--success)', fontWeight: 600 }}>
+                        {valueImpact > 0 ? '+' : ''}
+                        {money(valueImpact)}
+                      </span>
+                    )}
+                  </td>
+                  <td>
+                    {hasCount && delta !== 0 ? (
+                      <input
+                        className="input"
+                        style={{ fontSize: 12 }}
+                        placeholder="e.g. Damaged / Recount"
+                        value={reasons[p.id] || ''}
+                        onChange={(e) =>
+                          setReasons((prev) => ({ ...prev, [p.id]: e.target.value }))
+                        }
+                      />
+                    ) : (
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: 26, color: 'var(--text-muted)' }}>
+                    No inventory items match the selected filters.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Recent Posted Adjustments */}
+      {stockAdjustments.length > 0 && (
+        <div className="panel">
+          <div className="panel-header">
+            <h3 style={{ margin: 0 }}>Recent Stock Adjustments ({stockAdjustments.length})</h3>
+          </div>
+          <div className="table-wrap">
+            <table className="erp-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Branch</th>
+                  <th>SKU / Material</th>
+                  <th className="num">Prev → Counted</th>
+                  <th className="num">Delta</th>
+                  <th className="num">Value Impact</th>
+                  <th>Reason / By</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stockAdjustments.slice(0, 15).map((a) => (
+                  <tr key={a.id}>
+                    <td className="mono">{a.date}</td>
+                    <td>{a.branch}</td>
+                    <td>{a.sku} · {a.productName}</td>
+                    <td className="num mono">{a.previousQty} → {a.countedQty}</td>
+                    <td className="num mono" style={{ fontWeight: 700, color: a.deltaQty < 0 ? 'var(--danger)' : 'var(--success)' }}>
+                      {a.deltaQty > 0 ? `+${a.deltaQty}` : a.deltaQty} {a.unit}
+                    </td>
+                    <td className="num mono">{money(a.valueImpact)}</td>
+                    <td style={{ fontSize: 12 }}>{a.reason} ({a.adjustedBy})</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Post Stock Take Adjustments?"
+        message={`This will update ${varianceEntries.length} product balance${varianceEntries.length === 1 ? '' : 's'} in ${branch} with a net cost impact of ${money(stats.netImpact)}, and log every variance to the Audit Trail.`}
+        confirmLabel="Post Adjustments"
+        onConfirm={handleConfirmPost}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </div>
+  );
+};

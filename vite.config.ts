@@ -17,10 +17,16 @@ export default defineConfig(({ mode }) => {
     configureServer(s) { s.middlewares.use((q, r, n) => { const k = Object.keys(parts).find((x) => q.url?.split('?')[0].endsWith('/' + x)); if (!k) return n(); r.setHeader('Content-Type', 'application/wasm'); fs.createReadStream(path.join(lite, parts[k])).pipe(r); }); },
     generateBundle(_, b) { if (real) return; for (const k of Object.keys(b)) if (/pglite|initdb/.test(k) && /\.(wasm|data)$/.test(k)) delete b[k]; for (const [k, f] of Object.entries(parts)) this.emitFile({ type: 'asset', fileName: k, source: fs.readFileSync(path.join(lite, f)) }); },
   };
-  const stamp: Plugin = { name: 'offline-list', generateBundle: { order: 'post', handler(_, b) { const list = Object.keys(b).filter((f) => /\.(js|css|html|woff2|mjs)$/.test(f) && !/tesseract|pdf/.test(f)); this.emitFile({ type: 'asset', fileName: 'sw.js', source: fs.readFileSync('scripts/sw.js', 'utf8').replace('__FILES__', JSON.stringify(list)).replace('__BUILD__', Date.now().toString(36)) }); } } };
+  // reading photos works without any outside service: the reader and its English words ship with BuildForge
+  const ocr: Record<string, string> = { 'ocr/worker.min.js': 'tesseract.js/dist/worker.min.js', 'ocr/tesseract-core-lstm.wasm.js': 'tesseract.js-core/tesseract-core-lstm.wasm.js', 'ocr/tesseract-core-simd-lstm.wasm.js': 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js', 'ocr/tesseract-core-relaxedsimd-lstm.wasm.js': 'tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm.js', 'ocr/eng.traineddata.gz': '@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz' };
+  const reader: Plugin = {
+    name: 'photo-reader', configureServer(s) { s.middlewares.use((q, r, n) => { const k = Object.keys(ocr).find((x) => q.url?.split('?')[0].endsWith('/' + x)); if (!k) return n(); r.setHeader('Content-Type', k.endsWith('.js') ? 'text/javascript' : 'application/octet-stream'); fs.createReadStream(path.resolve('node_modules', ocr[k])).pipe(r); }); },
+    generateBundle() { for (const [k, f] of Object.entries(ocr)) this.emitFile({ type: 'asset', fileName: k, source: fs.readFileSync(path.resolve('node_modules', f)) }); },
+  };
+  const stamp: Plugin = { name: 'offline-list', generateBundle: { order: 'post', handler(_, b) { const list = Object.keys(b).filter((f) => /\.(js|css|html|woff2|mjs)$/.test(f) && !/tesseract|pdf|ocr/.test(f)); this.emitFile({ type: 'asset', fileName: 'sw.js', source: fs.readFileSync('scripts/sw.js', 'utf8').replace('__FILES__', JSON.stringify(list)).replace('__BUILD__', Date.now().toString(36)) }); } } };
   return {
     base: './',
-    plugins: [practice, react({ babel: (id: string) => (/src\/(App|components\/|screens\/).*\.?tsx$/.test(id) ? { plugins: [[textsBabel, { from: path.resolve('src/lib/text.ts') }]] } : {}) }), textsList(), ...(real ? [stamp] : [])],
+    plugins: [practice, react({ babel: (id: string) => (/src\/(App|components\/|screens\/).*\.?tsx$/.test(id) ? { plugins: [[textsBabel, { from: path.resolve('src/lib/text.ts') }]] } : {}) }), textsList(), reader, ...(real ? [stamp] : [])],
     optimizeDeps: { exclude: ['@electric-sql/pglite'] },
     build: { outDir: real ? 'dist' : 'dist-practice', target: 'es2022', chunkSizeWarningLimit: 2000 },
     server: { port: 5173, host: 'localhost' },

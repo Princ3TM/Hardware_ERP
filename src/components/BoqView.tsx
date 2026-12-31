@@ -227,7 +227,7 @@ export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> =
                     projectTitle: projectTitle.trim(),
           clientName: clientName.trim(),
           contractorId: contractorId || undefined,
-          siteLocation: siteLocation.trim() || 'Harare Site',
+          siteLocation: siteLocation.trim(),
           status,
           contingencyPct: Number(contingencyPct) || 0,
           sections,
@@ -716,7 +716,7 @@ export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> =
                   <th>Project & Site</th>
                   <th>Client / Contractor</th>
                   <th className="num">Sections</th>
-                  <th className="num">Est. Margin</th>
+                  {can('costs.view') && <th className="num">Est. Margin</th>}
                   <th className="num">Grand Total</th>
                   <th>Status</th>
                   <th style={{ textAlign: 'right' }}>Actions</th>
@@ -736,11 +736,11 @@ export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> =
                     </td>
                     <td>{b.clientName}</td>
                     <td className="num">{b.sections.length}</td>
-                    <td className="num">
+                    {can('costs.view') && <td className="num">
                       <span className="badge badge-success mono">
                         {calcBoqMarginPct(b)}%
                       </span>
-                    </td>
+                    </td>}
                     <td className="num" style={{ fontWeight: 700 }}>
                       {money(b.grandTotal)}
                     </td>

@@ -16,7 +16,8 @@ export async function readFile(file: File, say: (t: string) => void): Promise<st
 }
 async function ocr(src: File | HTMLCanvasElement, say: (t: string) => void) {
   say('Getting ready to read the photo…'); const T = await import('tesseract.js');
-  const r = await T.recognize(src, 'eng', { logger: (m) => { if (m.status === 'recognizing text') say(`Reading the photo… ${Math.round((m.progress || 0) * 100)}%`); } }); return r.data.text;
+  const at = (p: string) => new URL(p, document.baseURI).href;
+  const r = await T.recognize(src, 'eng', { workerPath: at('ocr/worker.min.js'), corePath: at('ocr'), langPath: at('ocr'), workerBlobURL: false, logger: (m) => { if (m.status === 'recognizing text') say(`Reading the photo… ${Math.round((m.progress || 0) * 100)}%`); } }); return r.data.text;
 }
 
 const words = (s: string) => s.toLowerCase().replace(/(\d)\s*(kg|mm|m|l|ml|g|w|cm)\b/g, '$1$2').replace(/[^a-z0-9.]+/g, ' ').split(/\s+/).filter((w) => (w.length > 1 || /\d/.test(w)) && !['the', 'and', 'for', 'with', 'pcs', 'qty', 'each', 'of'].includes(w)).map((w) => w.replace(/s$/, ''));
@@ -24,7 +25,7 @@ const words = (s: string) => s.toLowerCase().replace(/(\d)\s*(kg|mm|m|l|ml|g|w|c
 export function matchProduct(text: string, products: Product[]): { product: Product | null; score: number } {
   const low = ` ${text.toLowerCase().replace(/\s+/g, ' ')} `; for (const p of products) if ((p.sku.length > 2 && low.includes(` ${p.sku.toLowerCase()} `)) || (p.barcode && p.barcode.length > 5 && low.includes(p.barcode.toLowerCase()))) return { product: p, score: 100 };
   const a = words(text); if (!a.length) return { product: null, score: 0 }; let best: Product | null = null; let top = 0;
-  for (const p of products) { const b = words(p.name); const hit = a.filter((w) => b.some((x) => x === w || (w.length > 3 && x.length > 3 && !/\d/.test(w) && (x.startsWith(w) || w.startsWith(x))))).length; const da = a.filter((w) => /\d/.test(w)); const db = b.filter((w) => /\d/.test(w)); const clash = da.length > 0 && db.length > 0 && !da.some((w) => db.includes(w)); const score = Math.round(((hit / a.length) * 0.6 + (hit / Math.max(1, b.length)) * 0.4) * 100) - (clash ? 40 : 0); if (score > top) { top = score; best = p; } }
+  for (const p of products) { const b = words(p.name); const hit = a.reduce((n, w) => n + Math.max(0, ...b.map((x) => (x === w ? 1 : w.length > 3 && x.length > 3 && !/\d/.test(w) && (x.startsWith(w) || w.startsWith(x)) ? (Math.abs(x.length - w.length) < 3 ? 0.9 : 0.45) : 0))), 0); const da = a.filter((w) => /\d/.test(w)); const db = b.filter((w) => /\d/.test(w)); const clash = da.length > 0 && db.length > 0 && !da.some((w) => db.includes(w)); const score = Math.round(((hit / a.length) * 0.6 + (hit / Math.max(1, b.length)) * 0.4) * 100) - (clash ? 40 : 0); if (score > top) { top = score; best = p; } }
   return top >= 50 ? { product: best, score: top } : { product: null, score: Math.max(0, top) };
 }
 

@@ -346,6 +346,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
     }
   };
 
+  const [cartSeen, setCartSeen] = useState(false); React.useEffect(() => { const el = document.getElementById('till-cart'); if (!el) return; const o = new IntersectionObserver(([e]) => setCartSeen(e.intersectionRatio > 0.25), { threshold: [0, 0.25, 0.5] }); o.observe(el); return () => o.disconnect(); }, []);
   const shownSales = found ?? sales;
   return (
     <div>
@@ -501,7 +502,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
         </div>
 
         {/* Right: Active Cart & Checkout */}
-        <div className="panel" style={{ marginBottom: 0, position: 'sticky', top: 82 }}>
+        <div id="till-cart" className="panel" style={{ marginBottom: 0, position: 'sticky', top: 82 }}>
           <div className="panel-header">
             <h2 className="panel-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <ShoppingCart size={16} color="#d45d1e" />
@@ -1060,6 +1061,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
         </div>
       )}
 
+      {!receiptsOnly && cart.length > 0 && !payModalOpen && !cartSeen && <button type="button" className="till-jump no-print" onClick={() => document.getElementById('till-cart')?.scrollIntoView({ behavior: 'smooth' })}><span>Cart ({cart.length})</span><span className="mono">{money(total)}</span></button>}
       {receiptSale && <SaleReceipt sale={receiptSale} onClose={() => setReceiptSale(null)} />}
       {floatOpen && <OpenTill branch={branch} onClose={() => setFloatOpen(false)} />}
       {customOpen && <CustomItem onClose={() => setCustomOpen(false)} onAdd={(x) => setCart((c) => [...c, x])} />}

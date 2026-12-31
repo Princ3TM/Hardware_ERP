@@ -60,6 +60,15 @@ export const FilePick: React.FC<{ files: File[]; set: (f: File[]) => void; label
 };
 export async function attachAll(org: string, forId: string, files: File[], notify: (m: string) => void) { for (const f of files) try { await keepFile(org, forId, f); } catch (e) { notify(`Saved, but ${f.name} was not attached: ${(e as Error).message}`); } }
 
+const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+/** opening hours in as few words as possible: Mon to Fri 07:30 to 17:00 */
+function hoursLines(s: { erpConfig?: unknown }): string[] {
+  const c = (s.erpConfig || {}) as { hoursOnReceipt?: boolean; openingHours?: Record<string, { open: string; close: string; closed: boolean }> }; if (!c.hoursOnReceipt || !c.openingHours) return []; const t = (d: string) => { const h = c.openingHours![d]; return !h || h.closed ? 'closed' : `${h.open} to ${h.close}`; }; const out: string[] = [];
+  for (let i = 0; i < 7; ) { let j = i; while (j < 6 && t(WEEK[j + 1]) === t(WEEK[i])) j++; out.push(`${WEEK[i].slice(0, 3)}${j > i ? ` to ${WEEK[j].slice(0, 3)}` : ''} ${t(WEEK[i])}`); i = j + 1; } return ['Open ' + out.join(', ')];
+}
+/** till rolls print edge to edge, office paper keeps a margin */
+function printPaper(narrow: boolean) { let el = document.getElementById('bf-page') as HTMLStyleElement | null; if (!el) { el = document.createElement('style'); el.id = 'bf-page'; document.head.appendChild(el); } el.textContent = `@page { margin: ${narrow ? '2mm' : '14mm'}; }`; window.print(); }
+
 /** anything printed or sent: the company's logo, name and details on top, and its bank details if wanted */
 export const Paper: React.FC<{ place: BankPlace; title: string; number?: string; meta?: [string, React.ReactNode][]; children: React.ReactNode; onClose: () => void; whatsapp?: string; receipt?: boolean; hideTax?: boolean; wide?: boolean }> = ({ place, title, number, meta, children, onClose, whatsapp, receipt, hideTax, wide }) => {
   const { s } = useErp(); const [bank, setBank] = useState(!!s.showBank[place]); const [narrow, setNarrow] = useState(!!receipt); const lines = bank ? bankLines({ ...s, showBank: { [place]: true } }, place) : [];
@@ -70,9 +79,10 @@ export const Paper: React.FC<{ place: BankPlace; title: string; number?: string;
       <header className="paper-head">{s.logoDataUrl && <img src={s.logoDataUrl} alt="" />}<div className="paper-co"><h2>{s.shopName}</h2>{s.address && <div>{s.address}</div>}<div>{[s.phone, s.email, s.website].filter(Boolean).join(' · ')}</div>{!hideTax && (s.taxNumber || (s.vatRegistered && s.vatNumber)) && <div>{[s.taxNumber && `TIN ${s.taxNumber}`, s.vatRegistered && s.vatNumber && `VAT No. ${s.vatNumber}`].filter(Boolean).join(' · ')}</div>}</div><div className="paper-title"><strong>{title}</strong>{number && <div className="mono">{number}</div>}</div></header>
       {meta && meta.length > 0 && <dl className="paper-meta">{meta.filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
       {children}{lines.length > 0 && <div className="paper-bank"><b>Bank details</b>{lines.map((l) => <div key={l}>{l}</div>)}</div>}
+      {(place === 'receipt' || place === 'invoice') && hoursLines(s).map((l) => <p key={l} className="paper-note">{l}</p>)}
       {(place === 'receipt' || place === 'invoice') && s.returnsPolicy && <p className="paper-note">{s.returnsPolicy}</p>}{s.receiptFooter && place !== 'report' && <p className="paper-note"><b>{s.receiptFooter}</b></p>}
     </div></div>
-    <div className="modal-footer no-print" style={{ flexWrap: 'wrap', gap: 8 }}>{s.bankAccounts.length > 0 && <label className="tick-line"><input type="checkbox" checked={bank} onChange={(e) => setBank(e.target.checked)} /> Bank details</label>}{(receipt || place === 'invoice') && <label className="tick-line"><input type="checkbox" checked={narrow} onChange={(e) => setNarrow(e.target.checked)} /> Till roll</label>}<span style={{ flex: 1 }} />{whatsapp && <a className="btn btn-success" href={whatsapp} target="_blank" rel="noopener noreferrer">Send by WhatsApp</a>}<button type="button" className="btn btn-primary" onClick={() => window.print()}><Printer size={14} /> Print or save as PDF</button></div>
+    <div className="modal-footer no-print" style={{ flexWrap: 'wrap', gap: 8 }}>{s.bankAccounts.length > 0 && <label className="tick-line"><input type="checkbox" checked={bank} onChange={(e) => setBank(e.target.checked)} /> Bank details</label>}{(receipt || place === 'invoice') && <label className="tick-line"><input type="checkbox" checked={narrow} onChange={(e) => setNarrow(e.target.checked)} /> Till roll</label>}<span style={{ flex: 1 }} />{whatsapp && <a className="btn btn-success" href={whatsapp} target="_blank" rel="noopener noreferrer">Send by WhatsApp</a>}<button type="button" className="btn btn-primary" onClick={() => printPaper(narrow)}><Printer size={14} /> Print or save as PDF</button></div>
   </div></div>, document.body);
 };
 export const PaperTotals: React.FC<{ rows: [string, string, boolean?][] }> = ({ rows }) => <div className="paper-totals">{rows.map(([k, v, big]) => <div key={k} className={big ? 'big' : ''}><span>{k}</span><span className="mono">{v}</span></div>)}</div>;

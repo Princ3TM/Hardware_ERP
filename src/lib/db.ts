@@ -84,6 +84,15 @@ export async function staff(action: 'login' | 'add' | 'reset' | 'move_email', bo
   return data;
 }
 
+/** backups are made and opened on the server, because the keys must never reach a browser. The practice company uses the same code with a stand-in for the outside storage */
+export async function backups(action: 'status' | 'test_mail' | 'run' | 'contents' | 'piece' | 'restore', body: Record<string, unknown>): Promise<any> {
+  if (!isOnline()) throw new NetError('Backups need the internet');
+  if (PRACTICE) return practice!.backups(action, body);
+  const { data, error } = await supabase().functions.invoke('backup', { body: { action, ...body } });
+  if (error) { let why = 'The server did not answer. Try again'; try { why = (await (error as any).context.json()).why || why; } catch { /* keep the plain message */ } throw new Error(why); }
+  return data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data;
+}
+
 // ---- photos and documents ----
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
 /** makes a photo small enough to send over a phone connection */

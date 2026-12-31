@@ -31,3 +31,9 @@ Accounts, stock, till, buying, payroll and estimating for hardware shops. One sy
 Never change a migration that has been pushed. Add a new file.
 
 Fiscal receipts (ZIMRA) are not connected.
+
+## Backups
+- `supabase/migrations/20261231185610_backups.sql` holds the rules; `supabase/functions/backup` does the work (`engine.ts` is shared by the server, the practice company and the tests). The database's own clock wakes it every five minutes and starts the night run at 23:00 Harare time.
+- Settings to add in Supabase, Edge Functions, Secrets: `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `BACKUP_PASSWORD` (16 letters or more, and keep your own copy), `RESEND_API_KEY`. Optional: `WARN_EMAIL`, `RESEND_FROM`.
+- On a new project, also run: `insert into app.sys values ('functions_url', 'https://YOUR-PROJECT.supabase.co/functions/v1');`
+- `node scripts/restore-to-copy.mjs backup.zip postgres://...` puts a downloaded backup into a separate, empty database.

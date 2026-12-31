@@ -1,2 +1,4 @@
 [functions.staff]
 verify_jwt = false
+[functions.backup]
+verify_jwt = false

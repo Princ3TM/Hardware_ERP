@@ -86,7 +86,6 @@ export const RIGHTS: { heading: string; items: Right[] }[] = [
     { key: "accounts.edit", label: "Edit the chart of accounts" },
     { key: "month.lock", label: "Lock a month", hint: "Only the owner can unlock" },
     { key: "audit.view", label: "See the activity log" },
-    { key: "backup", label: "Download a backup" },
   ] },
   { heading: "System", items: [
     { key: "settings.edit", label: "Change company settings", hint: "VAT, branches, tills, payroll rates" },

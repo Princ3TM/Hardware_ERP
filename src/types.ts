@@ -697,4 +697,5 @@ export type NavTab =
   | 'customisation'
   | 'users_roles'
   | 'audit_backup'
+  | 'backups'
   | 'migration';

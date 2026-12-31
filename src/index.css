@@ -515,6 +515,12 @@ textarea {
   color: #ffffff;
 }
 
+button.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+
 .btn-danger-ghost {
   background: transparent;
   border-color: transparent;

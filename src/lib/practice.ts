@@ -2,6 +2,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import shim from '../../scripts/shim.sql?raw';
 import { RuleError, type Person } from './db';
+import { piece, readContents, restore, run as runBackup, type Env } from '../../supabase/functions/backup/engine';
 
 const files = import.meta.glob('../../supabase/migrations/*.sql', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const sql = Object.keys(files).sort().map((k) => files[k]);
@@ -38,6 +39,16 @@ export async function staff(action: string, b: any): Promise<any> {
   if (action === 'reset') { const r = await ask('user_reset_check', { id: b.id }); await db.query('update auth.users set encrypted_password=$2 where id=$1', [r.userId, b.password]); await svc('temp', { memberId: r.memberId, by: PEOPLE.find((x) => x.id === who)?.name }); return { reset: true }; }
   if (action === 'move_email') { const r = await ask('user_save', b); if (r.moveEmail) { await db.query('update auth.users set email=$2 where id=$1', [r.moveEmail.userId, r.moveEmail.email]); await svc('moved', r.moveEmail); } return {}; }
 }
+/** the real backup code, with a table in this browser standing in for the outside storage */
+export async function backups(action: string, b: any): Promise<any> {
+  const may = await as(who, 'backup_may', { org: b.org }); type B = { bytes: Uint8Array<ArrayBuffer> }; const kinds: Record<string, string> = { png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' };
+  const env: Env = { password: 'practice company only', rpc: async (fn, p = {}) => (await db.query<{ r: any }>('select public.bf_backup($1,$2) r', [fn, JSON.stringify(p)])).rows[0].r,
+    store: { async put(k, x) { await db.query('insert into public.practice_outside values ($1,$2) on conflict (key) do update set bytes = excluded.bytes', [k, x]); }, async get(k) { return (await db.query<B>('select bytes from public.practice_outside where key=$1', [k])).rows[0]?.bytes ?? null; }, async del(k) { await db.query('delete from public.practice_outside where key=$1', [k]); }, async list(p) { return new Map((await db.query<{ key: string; n: number }>('select key, length(bytes) n from public.practice_outside where starts_with(key, $1)', [p])).rows.map((r) => [r.key, r.n])); } },
+    files: { async get(p) { const r = (await db.query<B>('select bytes from public.practice_files where path=$1', [p])).rows[0]; if (!r) throw new Error('not read'); return r.bytes; }, async put(p, x) { await db.query('insert into public.practice_files values ($1,$2,$3) on conflict do nothing', [p, kinds[p.split('.').pop()!] || 'image/jpeg', x]); await db.query("insert into storage.objects (bucket_id, name) values ('proofs', $1) on conflict do nothing", [p]); } } };
+  if (action === 'status') return { storage: true, mail: false, missing: [] }; if (action === 'test_mail') throw new Error('The practice company does not send emails');
+  if (action === 'run') return runBackup(env, { id: b.id, org: b.org }); if (action === 'contents') return (await readContents(env, b.org, b.id)).m; if (action === 'piece') return piece(env, b.org, b.id, { part: b.part, path: b.path });
+  if (action === 'restore') { if (b.typed !== 'RESTORE') throw new Error('Type RESTORE to go on'); return restore(env, { org: b.org, id: b.id, by: may.name, at: Number(b.at) || 0 }); }
+}
 export async function putFile(path: string, blob: Blob) { const bytes = new Uint8Array(await blob.arrayBuffer()); await db.transaction(async (t) => { await t.query("select set_config('request.uid', $1, true)", [who]); await t.query('insert into public.practice_files values ($1,$2,$3)', [path, blob.type, bytes]); await t.exec('set local role authenticated'); await t.query("insert into storage.objects (bucket_id, name, owner) values ('proofs', $1, $2)", [path, who]); }); }
 export async function fileUrl(path: string) { const ok = await db.transaction(async (t) => { await t.query("select set_config('request.uid', $1, true)", [who]); await t.exec('set local role authenticated'); return (await t.query('select 1 from storage.objects where name=$1', [path])).rows.length; }); const r = ok ? (await db.query<{ mime: string; bytes: Uint8Array<ArrayBuffer> }>('select mime, bytes from public.practice_files where path=$1', [path])).rows[0] : null; if (!r) throw new Error('The file could not be opened'); return URL.createObjectURL(new Blob([r.bytes], { type: r.mime })); }
 
@@ -50,7 +61,7 @@ const wipe = async () => { for (const n of [NAME, '/pglite/' + NAME, 'buildforge
 export async function boot(say: (t: string) => void) {
   say('Opening the practice company'); who = ls.get('bf-practice-who') ?? uid(1);
   if (ls.get('bf-practice-made') === NAME) try { db = await start('idb://' + NAME); if ((await db.query<{ r: string }>("select to_regclass('public.practice_ready') r")).rows[0].r) return; await db.close(); } catch { /* build it again */ }
-  await wipe(); who = uid(1); say('Setting up the books'); db = await start('memory://'); await db.exec(shim); for (const s of sql) await db.exec(s); await db.exec('create table public.practice_files (path text primary key, mime text, bytes bytea)');
+  await wipe(); who = uid(1); say('Setting up the books'); db = await start('memory://'); await db.exec(shim); for (const s of sql) await db.exec(s); await db.exec('create table public.practice_files (path text primary key, mime text, bytes bytea); create table public.practice_outside (key text primary key, bytes bytea)');
   say('Adding made-up sales'); await sample(); await db.exec('create table public.practice_ready ()'); say('Nearly ready');
   try { const copy = await db.dumpDataDir('none'); const kept = await start('idb://' + NAME, copy as Blob); await db.close(); db = kept; ls.set('bf-practice-made', NAME); } catch { /* this browser cannot keep it: practise in memory */ }
 }

@@ -1,7 +1,9 @@
 import { askFirst } from './lib/ask';
+import { BackupWarning } from './components/BackupWarning';
 import React, { useEffect, useState } from 'react';
 import {
   ArrowRightLeft, Banknote, BarChart3, BookOpen, Building2, Calculator, CalendarCheck, Camera, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, Hammer, Landmark, LogOut, Menu, Package, Palette, PiggyBank, Plus, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Sliders, Tags, Type, UserCheck, UserPlus, Users, Wallet, WifiOff, X,
+  DatabaseBackup,
 } from 'lucide-react';
 import { useErpStore } from './hooks/useErpStore';
 import { ErpContext } from './lib/erp';
@@ -37,6 +39,7 @@ const RfqMatcherView = page(() => import('./components/RfqMatcherView').then((m)
 const StaffHubView = page(() => import('./components/StaffHubView').then((m) => m.StaffHubView));
 const SystemHubView = page(() => import('./components/SystemHubView').then((m) => m.SystemHubView));
 const MigrationView = page(() => import('./components/MigrationView').then((m) => m.MigrationView));
+const Backups = page(() => import('./screens/Backups').then((m) => m.Backups));
 const SettingsView = page(() => import('./components/SettingsView').then((m) => m.SettingsView));
 const CalculatorView = page(() => import('./screens/Calculator').then((m) => m.CalculatorView));
 const PoUpload = page(() => import('./screens/PoUpload').then((m) => m.PoUpload));
@@ -83,7 +86,8 @@ const PAGE_TITLES: Record<NavTab, string> = {
   settings: 'Settings',
   customisation: 'Customisation',
   users_roles: 'Users & Roles',
-  audit_backup: 'Activity Log & Backup',
+  audit_backup: 'Activity Log',
+  backups: 'Backups',
   migration: 'Import Data',
 };
 
@@ -92,7 +96,7 @@ const NEED: Partial<Record<NavTab, string[]>> = {
   pos: ['sales.till'], inventory: ['stock.view'], stock_take: ['stock.count'], customers: ['customers.view'], collections: ['sales.collect'], laybys: ['layby'], builders: ['customers.view'], prices: ['stock.view'], quotes: ['quotes.view'], invoices: ['sales.invoice', 'pay_in.add', 'sales.view_all'], sales_receipts: ['sales.till', 'sales.view_all'], recurring_invoices: ['recurring.edit'], payments_received: ['pay_in.add', 'pay_in.edit'], credit_notes: ['credit.customer'],
   vendors: ['suppliers.view'], expenses: ['expenses.view', 'expenses.add'], recurring_expenses: ['recurring.edit'], purchase_orders: ['po.view'], po_upload: ['po.edit'], bills: ['bills.view'], recurring_bills: ['recurring.edit'], payments_made: ['pay_out.add', 'pay_out.edit'], vendor_credits: ['credit.supplier'],
   banking: ['bank.view'], cashups: ['sales.till', 'cash.all', 'cash.hq'], boq: ['boq.view'], calculator: ['calc.use', 'calc.setup'], rfq_matcher: ['quotes.edit', 'boq.edit'], staff: ['staff.view', 'staff.edit'], daily_register: ['staff.attendance'], advances_loans: ['staff.advances'], payroll: ['payroll.view', 'payroll.run'], books: ['books.view'], insights: ['books.view', 'sales.view_all'],
-  active_modules: ['settings.edit'], customisation: ['branding.edit', 'settings.edit'], texts: ['texts.edit'], users_roles: ['users.edit', 'roles.edit'], audit_backup: ['audit.view', 'backup'], migration: ['import'], settings: ['settings.edit', 'rates.edit', 'month.lock', 'branding.edit'],
+  active_modules: ['settings.edit'], customisation: ['branding.edit', 'settings.edit'], texts: ['texts.edit'], users_roles: ['users.edit', 'roles.edit'], audit_backup: ['audit.view'], migration: ['import'], settings: ['settings.edit', 'rates.edit', 'month.lock', 'branding.edit'],
 };
 /** which module each screen belongs to, for switching modules off */
 const MODULE: Partial<Record<NavTab, string>> = { inventory: 'inventory', stock_take: 'inventory', prices: 'inventory', customers: 'sales', collections: 'sales', laybys: 'sales', builders: 'sales', quotes: 'sales', invoices: 'sales', sales_receipts: 'sales', recurring_invoices: 'sales', payments_received: 'sales', credit_notes: 'sales', vendors: 'purchases', expenses: 'purchases', recurring_expenses: 'purchases', purchase_orders: 'purchases', po_upload: 'purchases', bills: 'purchases', recurring_bills: 'purchases', payments_made: 'purchases', vendor_credits: 'purchases', boq: 'boq', calculator: 'boq', rfq_matcher: 'boq', banking: 'banking', staff: 'staff_payroll', daily_register: 'staff_payroll', advances_loans: 'staff_payroll', payroll: 'staff_payroll', books: 'accounting', insights: 'accounting' };
@@ -126,7 +130,7 @@ const OTHER_MENU: { heading: string; items: { id: NavTab; label: string; icon: R
   { heading: 'Banking & Cash', items: [{ id: 'banking', label: 'Banking', icon: <Landmark size={16} /> }, { id: 'cashups', label: 'Till Cash-Ups', icon: <Wallet size={16} /> }] },
   { heading: 'Staff & Payroll', items: [{ id: 'staff', label: 'Staff', icon: <UserPlus size={16} /> }, { id: 'daily_register', label: 'Daily Register', icon: <CalendarCheck size={16} /> }, { id: 'advances_loans', label: 'Advances & Loans', icon: <PiggyBank size={16} /> }, { id: 'payroll', label: 'Payroll', icon: <Banknote size={16} /> }] },
   { heading: 'Accounting & Reports', items: [{ id: 'books', label: 'Reports & Books', icon: <BookOpen size={16} /> }, { id: 'insights', label: 'Overview', icon: <BarChart3 size={16} /> }] },
-  { heading: 'System', items: [{ id: 'settings', label: 'Settings', icon: <Settings size={16} /> }, { id: 'users_roles', label: 'Users & Roles', icon: <Users size={16} /> }, { id: 'customisation', label: 'Customisation', icon: <Palette size={16} /> }, { id: 'texts', label: 'Words & Menu Names', icon: <Type size={16} /> }, { id: 'active_modules', label: 'Active Modules', icon: <Sliders size={16} /> }, { id: 'audit_backup', label: 'Activity Log & Backup', icon: <ShieldCheck size={16} /> }, { id: 'migration', label: 'Import Data', icon: <ArrowRightLeft size={16} /> }] },
+  { heading: 'System', items: [{ id: 'settings', label: 'Settings', icon: <Settings size={16} /> }, { id: 'users_roles', label: 'Users & Roles', icon: <Users size={16} /> }, { id: 'customisation', label: 'Customisation', icon: <Palette size={16} /> }, { id: 'texts', label: 'Words & Menu Names', icon: <Type size={16} /> }, { id: 'active_modules', label: 'Active Modules', icon: <Sliders size={16} /> }, { id: 'audit_backup', label: 'Activity Log', icon: <ShieldCheck size={16} /> }, { id: 'backups', label: 'Backups', icon: <DatabaseBackup size={16} /> }, { id: 'migration', label: 'Import Data', icon: <ArrowRightLeft size={16} /> }] },
 ];
 
 export const App: React.FC = () => {
@@ -144,7 +148,7 @@ export const App: React.FC = () => {
   const [point, setPoint] = useState(false);
   const { settings: s, can } = store;
 
-  const may = (t: NavTab) => can(...(NEED[t] || [])) && (!MODULE[t] || s.activeModules?.[MODULE[t]!] !== false);
+  const may = (t: NavTab) => t === 'backups' ? store.currentRole === 'owner' : can(...(NEED[t] || [])) && (!MODULE[t] || s.activeModules?.[MODULE[t]!] !== false);
   const selectTab = (id: NavTab) => { setActiveTab(id); setMobileMenuOpen(false); window.scrollTo(0, 0); };
   useEffect(() => { if (store.loaded) { applyBrandColor(s.brandColor || '#d45d1e'); applyUiCustomisation(s, loadDevicePrefs()); } }, [store.loaded, s.brandColor, s.erpConfig]); // eslint-disable-line
   useEffect(() => { applyTab(s.shopName, s.faviconDataUrl, store.stage === 'ready' ? PAGE_TITLES[activeTab] : undefined); }, [s.shopName, s.faviconDataUrl, activeTab, store.stage, s.texts]);
@@ -203,6 +207,7 @@ export const App: React.FC = () => {
           {store.syncError && <div className="alert-banner" role="alert"><span>{store.syncError}</span><button type="button" className="btn btn-sm" onClick={() => store.setSyncError(null)}>Close</button></div>}
           {!store.online && <div className="alert-banner" role="status"><span><WifiOff size={15} style={{ verticalAlign: -3 }} /> <b>No internet.</b> You can keep selling. Everything else waits until it is back.</span></div>}
           {store.queued.length > 0 && <div className="alert-banner" role="status"><span><b>{store.queued.length}</b> waiting to send from this device.{stuck.length > 0 && <> {stuck.map((q) => <span key={q.id} style={{ display: 'block' }}>{q.show?.customerName || q.show?.shiftNumber || 'Till'}: {q.problem} <button className="btn btn-sm" onClick={() => void askFirst('Remove this for good? Only do this if it was entered another way.').then((y) => { if (y) void store.discardQueued(q.id); })}>Remove</button></span>)}</>}</span><button type="button" className="btn btn-sm" disabled={!store.online} onClick={() => void store.retryQueue()}>Send now</button></div>}
+          {activeTab !== 'pos' && activeTab !== 'backups' && store.loaded && <BackupWarning />}
           {store.loaded && !s.exchangeRate && can('rates.edit') && <div className="alert-banner"><span>Set today's ZiG rate before taking ZiG.</span><button className="btn btn-sm" onClick={() => selectTab('settings')}>Open Settings</button></div>}
           {store.loaded && store.products.length === 0 && can('import') && activeTab !== 'migration' && <div className="preview-banner"><span><b>Your company is ready.</b> Bring your items in from Zoho Books or Excel, or add them one by one.</span><button className="btn btn-sm btn-primary" onClick={() => selectTab('migration')}>Import data</button></div>}
 
@@ -229,6 +234,7 @@ export const App: React.FC = () => {
             {(activeTab === 'daily_register' || activeTab === 'advances_loans') && <StaffHubView mode={activeTab} />}
             {activeTab === 'books' && <BooksView />}
             {activeTab === 'insights' && <InsightsView />}
+            {activeTab === 'backups' && <Backups />}
             {(activeTab === 'active_modules' || activeTab === 'customisation' || activeTab === 'users_roles' || activeTab === 'audit_backup') && <SystemHubView mode={activeTab} />}
             {activeTab === 'texts' && <Texts onPoint={() => setPoint(true)} />}
             {activeTab === 'migration' && <MigrationView />}

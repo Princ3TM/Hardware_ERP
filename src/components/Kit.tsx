@@ -1,3 +1,4 @@
+import { askFirst } from '../lib/ask';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Camera as CameraIcon, FileText, Paperclip, Printer, X } from 'lucide-react';
@@ -7,8 +8,8 @@ import type { BankPlace, KeptFile } from '../types';
 import { bankLines } from '../utils/format';
 
 export const Modal: React.FC<{ title: React.ReactNode; onClose: () => void; wide?: boolean | number; children: React.ReactNode; footer?: React.ReactNode; onSubmit?: () => void }> = ({ title, onClose, wide, children, footer, onSubmit }) => {
-  const card = useRef<HTMLDivElement>(null);
-  useEffect(() => { const before = document.activeElement as HTMLElement | null; card.current?.querySelector<HTMLElement>('input:not([type=file]):not([type=checkbox]),select,textarea')?.focus(); const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; document.addEventListener('keydown', k); return () => { document.removeEventListener('keydown', k); before?.focus?.(); }; }, []); // eslint-disable-line
+  const card = useRef<HTMLDivElement>(null); const shut = useRef(onClose); shut.current = onClose;
+  useEffect(() => { const before = document.activeElement as HTMLElement | null; card.current?.querySelector<HTMLElement>('input:not([type=file]):not([type=checkbox]),select,textarea')?.focus(); const k = (e: KeyboardEvent) => { if (e.key === 'Escape') shut.current(); }; document.addEventListener('keydown', k); return () => { document.removeEventListener('keydown', k); before?.focus?.(); }; }, []); // eslint-disable-line
   const Box = onSubmit ? 'form' : 'div';
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !onSubmit) onClose(); }}>
@@ -40,6 +41,12 @@ export function useList<T>(list: T[], dateOf: (x: T) => string, per = 50) {
 
 /** stops a second press while the first is still being saved */
 export function useBusy() { const [busy, setBusy] = useState(false); const lock = useRef(false); const run = async <T,>(f: () => Promise<T>): Promise<T | undefined> => { if (lock.current) return; lock.current = true; setBusy(true); try { return await f(); } finally { lock.current = false; setBusy(false); } }; return [busy, run] as const; }
+
+/** keeps typed work from being lost: asks before closing, and before the page itself is left */
+export function useUnsaved(dirty: boolean, close: () => void) {
+  useEffect(() => { if (!dirty) return; const f = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; }; window.addEventListener('beforeunload', f); return () => window.removeEventListener('beforeunload', f); }, [dirty]);
+  const asking = useRef(false); return () => { if (!dirty) { close(); return; } if (asking.current) return; asking.current = true; void askFirst('What you typed has not been saved.', 'Leave Without Saving', { title: 'Leave without saving?', no: 'Keep Editing' }).then((y) => { asking.current = false; if (y) close(); }); };
+}
 
 /** asks for a reason before something is undone or changed */
 export const ReasonBox: React.FC<{ title: string; message?: React.ReactNode; action: string; danger?: boolean; onDone: (reason: string) => Promise<boolean>; onClose: () => void }> = ({ title, message, action, danger, onDone, onClose }) => {

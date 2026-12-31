@@ -18,9 +18,12 @@ import type { PaymentMethod, Product, Sale, SaleItem, SplitPaymentLine, TradeDoc
 import {
   amountIn,
   currencyName,
-  getBranchStock,
+  getFreeStock,
+  shopPrice,
 } from '../utils/format';
 import { useErp } from '../lib/erp';
+import { useList } from './Kit';
+import { NewLayby } from '../screens/Yard';
 import { CustomItem, OpenTill, SaleReceipt, TillBar } from '../screens/Till';
 
 interface HeldCart {
@@ -35,7 +38,7 @@ interface HeldCart {
 const cents = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 
 export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string; customerName: string; contractorId?: string; branch: string }; onClearInitialCart?: () => void; receiptsOnly?: boolean }> = ({ initialCart, quote, onClearInitialCart, receiptsOnly }) => {
-  const { store, s: settings, can, money, notify: onNotify, displayCurrency } = useErp();
+  const { store, s: settings, can, money, notify: onNotify, displayCurrency, go } = useErp();
   const { products, sales, contractors, myShift } = store;
   const methods = settings.methods.filter((m) => m.active !== false && (m.currency === 'USD' || settings.rates[m.currency] > 0));
   const label = (n: string) => (n === 'Cash (ZWG)' ? 'Cash (ZiG)' : n);
@@ -47,7 +50,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   const [drawerSearch, setDrawerSearch] = useState('');
   const [drawerCat, setDrawerCat] = useState('All');
   const cartKey = `bf-cart:${store.activeOrgId}:${store.my.id}`; const [kept] = useState<{ cart?: SaleItem[]; quoteId?: string; customerName?: string; contractorId?: string }>(() => { if (receiptsOnly || initialCart) return {}; try { return JSON.parse(localStorage.getItem(cartKey) || '{}'); } catch { return {}; } });
-  const [cart, setCart] = useState<SaleItem[]>(() => initialCart || kept.cart || []);
+  const [rawCart, setCart] = useState<SaleItem[]>(() => initialCart || kept.cart || []);
   const heldKey = `bf-held:${store.activeOrgId}:${store.my.id}`;
   const [heldCarts, setHeld] = useState<HeldCart[]>(() => { try { return JSON.parse(localStorage.getItem(heldKey) || '[]'); } catch { return []; } });
   const setHeldCarts = (f: HeldCart[] | ((p: HeldCart[]) => HeldCart[])) => setHeld((p) => { const n = typeof f === 'function' ? f(p) : f; try { localStorage.setItem(heldKey, JSON.stringify(n)); } catch { /* fine */ } return n; });
@@ -60,6 +63,10 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   const [found, setFound] = useState<Sale[] | null>(null);
   const [customerName, setCustomerName] = useState(kept.customerName || 'Walk-in Cash Customer');
   const [contractorId, setContractorId] = useState(kept.contractorId || '');
+  const tier = contractors.find((c) => c.id === contractorId)?.priceTier;
+  // trade and bulk prices follow the customer and the quantity, unless someone typed a price
+  const cart = useMemo(() => rawCart.map((x) => { const p = x.auto ? products.find((y) => y.id === x.productId) : undefined; if (!p) return x; const u = shopPrice(p, tier, x.qty); return { ...x, unitPrice: u, lineTotal: cents(x.qty * u * (1 - (x.discountPct || 0) / 100)) }; }), [rawCart, products, tier]);
+  const [later, setLater] = useState(false); const [ownerPhone, setOwnerPhone] = useState(''); const [builderId, setBuilderId] = useState(''); const [laybyOpen, setLaybyOpen] = useState(false); const builders = store.builders.filter((b) => b.active !== false); const builder = builders.find((b) => b.id === builderId);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Cash (USD)');
   const [submitting, setSubmitting] = useState(false);
   const [receiptSale, setReceiptSale] = useState<Sale | null>(null);
@@ -79,7 +86,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
 
   const maxDiscountPct = store.my.maxDiscount;
   React.useEffect(() => { if (!receiptsOnly) try { localStorage.setItem(cartKey, JSON.stringify({ cart, quoteId, customerName, contractorId })); } catch { /* full or private */ } }, [cart, quoteId, customerName, contractorId]); // eslint-disable-line
-  const short = (x: SaleItem) => { const p = products.find((y) => y.id === x.productId); return p && (!p.kind || p.kind === 'stock') && x.qty > getBranchStock(p, branch) ? getBranchStock(p, branch) : null; };
+  const short = (x: SaleItem) => { const p = products.find((y) => y.id === x.productId); return p && (!p.kind || p.kind === 'stock' || p.kind === 'kit') && x.qty > getFreeStock(p, branch) ? getFreeStock(p, branch) : null; };
 
   React.useEffect(() => { if (myShift) setBranch(myShift.branch); }, [myShift?.id]); // eslint-disable-line
   React.useEffect(() => {
@@ -162,7 +169,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   });
 
   const addToCart = (prod: Product) => {
-    if (prod.kind !== 'service' && prod.kind !== 'deposit') { const left = getBranchStock(prod, branch) - (cart.find((x) => x.productId === prod.id)?.qty || 0); if (left <= 0) onNotify(`${prod.name}: the system shows none left at ${branch}. Check the shelf.`); }
+    if (prod.kind !== 'service' && prod.kind !== 'deposit') { const left = getFreeStock(prod, branch) - (cart.find((x) => x.productId === prod.id)?.qty || 0); if (left <= 0) onNotify(`${prod.name}: the system shows none left at ${branch}. Check the shelf.${prod.held?.[branch] ? ` ${prod.held[branch]} there are already paid for.` : ''}`); }
     setCart((prev) => {
       const existing = prev.find((x) => x.productId === prod.id);
       if (existing) {
@@ -183,6 +190,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
           qty: 1,
           discountPct: 0,
           kind: prod.kind,
+          auto: true,
           unitPrice: prod.sellingPrice,
           costPrice: 0,
           lineTotal: prod.sellingPrice,
@@ -215,7 +223,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
     );
   };
 
-  const updateCartPrice = (productId: string, price: number) => setCart((prev) => prev.map((x) => (x.productId === productId ? recalcLine({ ...x, unitPrice: Math.max(0, price) }, x.qty, x.discountPct || 0) : x)));
+  const updateCartPrice = (productId: string, price: number) => setCart((prev) => prev.map((x) => (x.productId === productId ? recalcLine({ ...x, auto: false, unitPrice: Math.max(0, price) }, x.qty, x.discountPct || 0) : x)));
 
   const subtotal = useMemo(
     () => Number(cart.reduce((s, x) => s + x.lineTotal, 0).toFixed(2)),
@@ -263,13 +271,13 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
     if (onCredit && !selectedContractor) { onNotify('Choose the customer account first.'); return; }
     setSubmitting(true);
     try {
-      const saved = await store.recordSale({ branch, customerName: selectedContractor?.companyName || customerName.trim() || 'Walk-in Cash Customer', customerPhone: selectedContractor?.phone, contractorId: selectedContractor?.id, quoteId, items: cart, payments: parts.map((p) => ({ ...p, rate: p.currency === 'USD' ? 1 : settings.rates[p.currency] })), change: { method: changeBy }, onCredit, subtotal, vatAmount, total });
-      if (saved) { setPayModalOpen(false); setSplitParts([]); setReceiptSale(saved); setCart([]); setQuoteId(undefined); setContractorId(''); setPaymentMethod('Cash (USD)'); setCustomerName('Walk-in Cash Customer'); if (!saved.waiting) onNotify(`${saved.invoiceNumber} saved.`); }
+      const saved = await store.recordSale({ branch, customerName: selectedContractor?.companyName || customerName.trim() || 'Walk-in Cash Customer', customerPhone: selectedContractor?.phone, contractorId: selectedContractor?.id, quoteId, items: cart, payments: parts.map((p) => ({ ...p, rate: p.currency === 'USD' ? 1 : settings.rates[p.currency] })), change: { method: changeBy }, collectLater: later, ownerPhone, builderId, onCredit, subtotal, vatAmount, total });
+      if (saved) { setPayModalOpen(false); setSplitParts([]); setReceiptSale(saved); setCart([]); setQuoteId(undefined); setContractorId(''); setPaymentMethod('Cash (USD)'); setCustomerName('Walk-in Cash Customer'); setLater(false); setOwnerPhone(''); setBuilderId(''); if (!saved.waiting) onNotify(`${saved.invoiceNumber} saved.`); }
     } finally { setSubmitting(false); }
   };
 
   const curOf = (m: string) => methods.find((x) => x.name === m)?.currency || 'USD';
-  const kindOf = (m: string) => methods.find((x) => x.name === m)?.type || 'cash';
+  const kindOf = (m: string) => m === 'Builder rebate' ? 'rebate' : methods.find((x) => x.name === m)?.type || 'cash';
   const inCur = (usd: number, cur: string) => (cur === 'USD' ? usd : cents(usd * (settings.rates[cur] || 0)));
   const handleCheckoutClick = () => {
     if (cart.length === 0) { onNotify('Add at least one item.'); return; }
@@ -286,7 +294,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   const enteredNum = Number(payAmt) || 0;
   const enteredUsd = isOther ? (Math.abs(enteredNum - currentDueInCurrency) < 0.005 ? remainingUsd : cents(enteredNum / (settings.rates[payCur] || 1))) : cents(enteredNum);
   const changeUsd = Math.max(0, cents(enteredUsd - remainingUsd));
-  const part = (): SplitPaymentLine => ({ method: payWay, currency: payCur, amount: enteredNum, baseUsd: enteredUsd, reference: payRef.trim() || undefined });
+  const part = (): SplitPaymentLine => ({ method: payWay, currency: payCur, amount: enteredNum, baseUsd: enteredUsd, reference: payRef.trim() || undefined, builderId: payWay === 'Builder rebate' ? builderId : undefined });
 
   const addSplitPart = () => {
     if (enteredNum <= 0) return;
@@ -347,7 +355,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   };
 
   const [cartSeen, setCartSeen] = useState(false); React.useEffect(() => { const el = document.getElementById('till-cart'); if (!el) return; const o = new IntersectionObserver(([e]) => setCartSeen(e.intersectionRatio > 0.25), { threshold: [0, 0.25, 0.5] }); o.observe(el); return () => o.disconnect(); }, []);
-  const shownSales = found ?? sales;
+  const L = useList(found ?? sales, (s) => s.date); const shownSales = L.rows;
   return (
     <div>
       {!receiptsOnly && <TillBar onOpen={() => setFloatOpen(true)} />}
@@ -440,7 +448,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
             )}
             <div className="pos-catalog-grid">
               {filteredProducts.map((p) => {
-                const avail = getBranchStock(p, branch);
+                const avail = getFreeStock(p, branch);
                 return (
                   <button
                     key={p.id}
@@ -488,7 +496,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
                       }}
                     >
                       <span className="mono" style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--accent)' }}>
-                        {money(p.sellingPrice)}
+                        {money(shopPrice(p, tier))}
                       </span>
                       <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                         per {p.unit}
@@ -699,6 +707,12 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
             </div>
 
             <button type="button" className="btn btn-sm" style={{ marginTop: 10 }} onClick={() => setCustomOpen(true)}><Plus size={12} /> Something not in the list</button>
+            {cart.length > 0 && <div className="till-extras">
+              <label className="tick-line"><input type="checkbox" checked={later} onChange={(e) => setLater(e.target.checked)} /> Customer collects later</label>
+              {later && <input className="input" type="tel" aria-label="WhatsApp number of the owner" placeholder="Owner's WhatsApp number, if abroad (optional)" value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} />}
+              {builders.length > 0 && <select className="select" aria-label="Builder" value={builderId} onChange={(e) => setBuilderId(e.target.value)}><option value="">No builder</option>{builders.map((b) => <option key={b.id} value={b.id}>Sent by {b.name}</option>)}</select>}
+              {can('layby') && <button type="button" className="btn btn-sm" disabled={!store.online} onClick={() => setLaybyOpen(true)}>Lay-by: pay bit by bit</button>}
+            </div>}
             <button
               type="button"
               className="btn btn-primary"
@@ -725,7 +739,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
             <p className="panel-subtitle">Print or send a receipt, make a delivery note, or take goods back</p>
           </div>
         </div>
-        <form style={{ display: 'flex', gap: 8, padding: '10px 16px' }} onSubmit={async (e) => { e.preventDefault(); if (older.trim().length < 2) { setFound(null); return; } const r = await store.ask('find', { kind: 'sale', text: older.trim() }); if (r) setFound(r as Sale[]); }}><input className="input" style={{ maxWidth: 280 }} placeholder="Receipt number, customer or phone" value={older} onChange={(e) => { setOlder(e.target.value); if (!e.target.value) setFound(null); }} /><button className="btn btn-sm">Find</button></form>
+        <form style={{ display: 'flex', gap: 8, padding: '10px 16px' }} onSubmit={async (e) => { e.preventDefault(); if (older.trim().length < 2) { setFound(null); return; } const r = await store.ask('find', { kind: 'sale', text: older.trim() }); if (r) setFound(r as Sale[]); }}><input className="input" style={{ maxWidth: 280 }} placeholder="Receipt number, customer or phone" value={older} onChange={(e) => { setOlder(e.target.value); if (!e.target.value) setFound(null); }} /><button className="btn btn-sm">Find</button><span style={{ flex: 1 }} />{L.dates}</form>
         <div className="table-wrap">
           <table className="erp-table">
             <thead>
@@ -741,7 +755,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
               </tr>
             </thead>
             <tbody>
-              {shownSales.slice(0, 60)
+              {shownSales
                 .map((s) => (
                   <tr key={s.id}>
                     <td className="mono" style={{ fontWeight: 600 }}>
@@ -810,9 +824,10 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
                 ))}
             </tbody>
           </table>
-        </div>
+        </div>{L.pages}
       </div>
 
+      {laybyOpen && <NewLayby items={cart} branch={branch} contractorId={contractorId || undefined} total={total} onClose={(l) => { setLaybyOpen(false); if (l) { setCart([]); setContractorId(''); onNotify(`${l.laybyNumber} opened. The goods are kept aside.`); go('laybys'); } }} />}
       {/* Split Payment & Change Calculator Modal */}
       {payModalOpen && (
         <div className="modal-backdrop" onClick={() => setPayModalOpen(false)}>
@@ -879,10 +894,11 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
                     className="select"
                     value={payWay}
                     onChange={(e) => {
-                      setPayWay(e.target.value); setPayAmt(inCur(remainingUsd, curOf(e.target.value)).toFixed(2));
+                      setPayWay(e.target.value); setPayAmt((e.target.value === 'Builder rebate' ? Math.min(remainingUsd, builder?.balance || 0) : inCur(remainingUsd, curOf(e.target.value))).toFixed(2));
                     }}
                   >
                     {methods.map((m) => <option key={m.name} value={m.name}>{label(m.name)}</option>)}
+                    {builder && builder.balance > 0 && store.online && <option value="Builder rebate">Rebate of {builder.name} ({money(builder.balance)})</option>}
                   </select>
                 </div>
                 <div className="field">
@@ -1158,7 +1174,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
                   }}
                 >
                   {drawerProducts.map((p) => {
-                    const avail = getBranchStock(p, branch);
+                    const avail = getFreeStock(p, branch);
                     return (
                       <button
                         key={p.id}
@@ -1209,7 +1225,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
                           }}
                         >
                           <span className="mono" style={{ fontSize: 14, fontWeight: 700, color: 'var(--accent)' }}>
-                            {money(p.sellingPrice)}
+                            {money(shopPrice(p, tier))}
                           </span>
                           <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                             per {p.unit}

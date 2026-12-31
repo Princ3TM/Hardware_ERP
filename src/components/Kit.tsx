@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FileText, Paperclip, Printer, X } from 'lucide-react';
+import { Camera as CameraIcon, FileText, Paperclip, Printer, X } from 'lucide-react';
 import { keepFile, openFile, PRACTICE } from '../lib/db';
 import { useErp } from '../lib/erp';
 import type { BankPlace, KeptFile } from '../types';
@@ -29,6 +29,15 @@ export const Tick: React.FC<{ on: boolean; set: (v: boolean) => void; label: Rea
 );
 export const Empty: React.FC<{ title: string; children?: React.ReactNode }> = ({ title, children }) => <div className="empty-state" style={{ padding: 32 }}><h3>{title}</h3>{children && <p>{children}</p>}</div>;
 
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const PRESETS: { id: string; label: string }[] = [{ id: 'all', label: 'Any date' }, { id: 'today', label: 'Today' }, { id: 'yesterday', label: 'Yesterday' }, { id: 'week', label: 'This week' }, { id: 'month', label: 'This month' }, { id: 'last', label: 'Last month' }, { id: 'year', label: 'This year' }];
+export function presetDates(id: string): [string, string] { const n = new Date(); const y = n.getFullYear(), m = n.getMonth(), d = n.getDate(); const t = iso(n); return id === 'today' ? [t, t] : id === 'yesterday' ? [iso(new Date(y, m, d - 1)), iso(new Date(y, m, d - 1))] : id === 'week' ? [iso(new Date(y, m, d - ((n.getDay() + 6) % 7))), t] : id === 'month' ? [iso(new Date(y, m, 1)), t] : id === 'last' ? [iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))] : id === 'year' ? [`${y}-01-01`, t] : ['', '9999']; }
+/** a list with a date choice on top and pages below */
+export function useList<T>(list: T[], dateOf: (x: T) => string, per = 50) {
+  const [pre, setPre] = useState('all'); const [page, setPage] = useState(1); const [own, setOwn] = useState<[string, string]>(['', '']); const [f, t] = pre === 'own' ? [own[0], own[1] || '9999'] : presetDates(pre); const kept = pre === 'all' ? list : list.filter((x) => { const d = (dateOf(x) || '').slice(0, 10); return d >= f && d <= t; }); const pages = Math.max(1, Math.ceil(kept.length / per)); const at = Math.min(page, pages);
+  return { rows: kept.slice((at - 1) * per, at * per), kept, dates: <><select className="select" aria-label="Dates" style={{ width: 130 }} value={pre} onChange={(e) => { setPre(e.target.value); setPage(1); }}>{PRESETS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}<option value="own">Choose dates</option></select>{pre === 'own' && <><input className="input" type="date" aria-label="From date" style={{ width: 145 }} value={own[0]} onChange={(e) => { setOwn([e.target.value, own[1]]); setPage(1); }} /><input className="input" type="date" aria-label="To date" style={{ width: 145 }} value={own[1]} onChange={(e) => { setOwn([own[0], e.target.value]); setPage(1); }} /></>}</>, pages: pages > 1 ? <div className="pager no-print"><button type="button" className="btn btn-sm" disabled={at <= 1} onClick={() => setPage(at - 1)}>Earlier page</button><span>Page {at} of {pages}, {kept.length} in all</span><button type="button" className="btn btn-sm" disabled={at >= pages} onClick={() => setPage(at + 1)}>Next page</button></div> : null };
+}
+
 /** stops a second press while the first is still being saved */
 export function useBusy() { const [busy, setBusy] = useState(false); const lock = useRef(false); const run = async <T,>(f: () => Promise<T>): Promise<T | undefined> => { if (lock.current) return; lock.current = true; setBusy(true); try { return await f(); } finally { lock.current = false; setBusy(false); } }; return [busy, run] as const; }
 
@@ -48,15 +57,17 @@ export const methodCurrency = (store: ReturnType<typeof useErp>['store'], m: str
 
 /** photos and documents kept as proof on a record */
 export const Proofs: React.FC<{ forId: string }> = ({ forId }) => {
-  const { store, can, notify } = useErp(); const mine = store.files.filter((f) => f.forId === forId); const [busy, run] = useBusy(); const box = useRef<HTMLInputElement>(null);
+  const { store, can, notify } = useErp(); const mine = store.files.filter((f) => f.forId === forId); const [busy, run] = useBusy(); const box = useRef<HTMLInputElement>(null); const add = (f: File) => void run(async () => { try { await keepFile(store.activeOrgId, forId, f); await store.refresh(); notify('File attached.'); } catch (x) { notify((x as Error).message); } });
   const open = async (f: KeptFile) => { try { const u = await openFile(f.path); const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; if (f.mime === 'application/pdf') a.download = f.name; a.click(); } catch (e) { notify((e as Error).message); } };
   return <span className="proofs">{mine.map((f) => <button key={f.id} type="button" className="btn btn-sm" title={`${f.by}, ${f.at}`} onClick={() => open(f)}><FileText size={12} /> {f.name.length > 18 ? f.name.slice(0, 16) + '…' : f.name}</button>)}
-    {can('files.add') && <><input ref={box} type="file" hidden accept="image/*,application/pdf" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void run(async () => { try { await keepFile(store.activeOrgId, forId, f); await store.refresh(); notify('File attached.'); } catch (x) { notify((x as Error).message); } }); }} /><button type="button" className="btn btn-sm" disabled={busy} title="Attach a photo or document" onClick={() => box.current?.click()}><Paperclip size={12} /> {busy ? 'Sending…' : mine.length ? 'Add' : 'Attach'}</button></>}</span>;
+    {can('files.add') && <><input ref={box} type="file" hidden accept="image/*,application/pdf" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) add(f); }} /><button type="button" className="btn btn-sm" disabled={busy} title="Attach a photo or document" onClick={() => box.current?.click()}><Paperclip size={12} /> {busy ? 'Sending…' : mine.length ? 'Add' : 'Attach'}</button><Camera disabled={busy} onShot={add} /></>}</span>;
 };
+/** opens the camera on a phone. A laptop shows the usual file window */
+export const Camera: React.FC<{ onShot: (f: File) => void; disabled?: boolean; big?: boolean }> = ({ onShot, disabled, big }) => { const box = useRef<HTMLInputElement>(null); return <><input ref={box} type="file" hidden accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onShot(f); }} /><button type="button" className={`btn ${big ? '' : 'btn-sm'} touch-only`} disabled={disabled} onClick={(e) => { e.preventDefault(); box.current?.click(); }}><CameraIcon size={big ? 15 : 12} /> Take a photo</button></>; };
 /** choose files now, attach them once the record has been saved */
 export const FilePick: React.FC<{ files: File[]; set: (f: File[]) => void; label?: string }> = ({ files, set, label = 'Photo or document (optional)' }) => {
   const { can } = useErp(); if (!can('files.add')) return null;
-  return <Field label={label} hint="JPG, PNG or PDF, up to 6 MB each" full><input className="input" type="file" multiple accept="image/*,application/pdf" onChange={(e) => set([...(e.target.files || [])].slice(0, 5))} />{files.length > 0 && <small className="field-hint">{files.map((f) => f.name).join(', ')}</small>}</Field>;
+  return <Field label={label} hint="JPG, PNG or PDF, up to 6 MB each" full><input className="input" type="file" multiple accept="image/*,application/pdf" onChange={(e) => set([...(e.target.files || [])].slice(0, 5))} /><Camera onShot={(f) => set([...files, f].slice(0, 5))} />{files.length > 0 && <small className="field-hint">{files.map((f) => f.name).join(', ')}</small>}</Field>;
 };
 export async function attachAll(org: string, forId: string, files: File[], notify: (m: string) => void) { for (const f of files) try { await keepFile(org, forId, f); } catch (e) { notify(`Saved, but ${f.name} was not attached: ${(e as Error).message}`); } }
 

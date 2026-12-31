@@ -1,46 +1,56 @@
 import { askFirst } from './lib/ask';
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowRightLeft, Banknote, BarChart3, BookOpen, Building2, Calculator, CalendarCheck, Camera, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, Hammer, Landmark, LogOut, Menu, Package, Palette, PiggyBank, Plus, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Sliders, Type, UserCheck, UserPlus, Users, Wallet, WifiOff, X,
+  ArrowRightLeft, Banknote, BarChart3, BookOpen, Building2, Calculator, CalendarCheck, Camera, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, Hammer, Landmark, LogOut, Menu, Package, Palette, PiggyBank, Plus, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Sliders, Tags, Type, UserCheck, UserPlus, Users, Wallet, WifiOff, X,
 } from 'lucide-react';
 import { useErpStore } from './hooks/useErpStore';
 import { ErpContext } from './lib/erp';
 import { isPretending, PRACTICE, practiceTools, pretendOffline } from './lib/db';
-import { InsightsView } from './components/InsightsView';
-import { BooksView } from './components/BooksView';
-import { BoqView } from './components/BoqView';
 import { PosView } from './components/PosView';
 import { InventoryView } from './components/InventoryView';
-import { StockTakeView } from './components/StockTakeView';
-import { ProcurementView } from './components/ProcurementView';
 import { ContractorsView } from './components/ContractorsView';
-import { DocumentsView } from './components/DocumentsView';
 import { CashUpsView } from './components/CashUpsView';
-import { PayrollView } from './components/PayrollView';
-import { SalesLedgerView } from './components/SalesLedgerView';
-import { PurchasesLedgerView } from './components/PurchasesLedgerView';
-import { BankingView } from './components/BankingView';
-import { RfqMatcherView } from './components/RfqMatcherView';
-import { StaffHubView } from './components/StaffHubView';
-import { SystemHubView } from './components/SystemHubView';
-import { MigrationView } from './components/MigrationView';
-import { SettingsView } from './components/SettingsView';
 import { Empty } from './components/Kit';
 import { Gate } from './screens/Gate';
 import { Approve } from './screens/Approve';
-import { CalculatorView } from './screens/Calculator';
-import { PoUpload } from './screens/PoUpload';
 import { MyLogin } from './screens/People';
 import { PointToEdit, Texts } from './screens/Texts';
 import { OpenTill } from './screens/Till';
+import { Collections, Laybys } from './screens/Yard';
 import type { BillOfQuantities, CurrencyCode, NavTab, SaleItem, TradeDocument } from './types';
 import { calcBoqItemEffectiveQty, formatShopRateSummary, getTotalStock } from './utils/format';
 import { applyBrandColor, applyTab, applyUiCustomisation, loadDevicePrefs } from './utils/theme';
+
+/** the till, stock and customers open at once. The rest is fetched when first opened, so the app starts quickly on a slow line */
+const page = <P,>(f: () => Promise<React.ComponentType<P>>) => React.lazy(() => f().then((x) => ({ default: x })).catch(() => ({ default: (() => <Empty title="This screen could not be loaded">Check the internet, then open it again.</Empty>) as unknown as React.ComponentType<P> })));
+const InsightsView = page(() => import('./components/InsightsView').then((m) => m.InsightsView));
+const BooksView = page(() => import('./components/BooksView').then((m) => m.BooksView));
+const BoqView = page(() => import('./components/BoqView').then((m) => m.BoqView));
+const StockTakeView = page(() => import('./components/StockTakeView').then((m) => m.StockTakeView));
+const ProcurementView = page(() => import('./components/ProcurementView').then((m) => m.ProcurementView));
+const DocumentsView = page(() => import('./components/DocumentsView').then((m) => m.DocumentsView));
+const PayrollView = page(() => import('./components/PayrollView').then((m) => m.PayrollView));
+const SalesLedgerView = page(() => import('./components/SalesLedgerView').then((m) => m.SalesLedgerView));
+const PurchasesLedgerView = page(() => import('./components/PurchasesLedgerView').then((m) => m.PurchasesLedgerView));
+const BankingView = page(() => import('./components/BankingView').then((m) => m.BankingView));
+const RfqMatcherView = page(() => import('./components/RfqMatcherView').then((m) => m.RfqMatcherView));
+const StaffHubView = page(() => import('./components/StaffHubView').then((m) => m.StaffHubView));
+const SystemHubView = page(() => import('./components/SystemHubView').then((m) => m.SystemHubView));
+const MigrationView = page(() => import('./components/MigrationView').then((m) => m.MigrationView));
+const SettingsView = page(() => import('./components/SettingsView').then((m) => m.SettingsView));
+const CalculatorView = page(() => import('./screens/Calculator').then((m) => m.CalculatorView));
+const PoUpload = page(() => import('./screens/PoUpload').then((m) => m.PoUpload));
+const PriceList = page(() => import('./screens/Prices').then((m) => m.PriceList));
+const Builders = page(() => import('./screens/Prices').then((m) => m.Builders));
 
 const PAGE_TITLES: Record<NavTab, string> = {
   pos: 'Point of Sale',
   inventory: 'Inventory',
   customers: 'Customers',
+  collections: 'Goods to Collect',
+  laybys: 'Lay-bys',
+  builders: 'Builders & Rebates',
+  prices: 'Prices',
   quotes: 'Quotes & Delivery Notes',
   invoices: 'Invoices',
   sales_receipts: 'Sales Receipts',
@@ -79,22 +89,25 @@ const PAGE_TITLES: Record<NavTab, string> = {
 
 /** what lets a person open each screen. One is enough */
 const NEED: Partial<Record<NavTab, string[]>> = {
-  pos: ['sales.till'], inventory: ['stock.view'], stock_take: ['stock.count'], customers: ['customers.view'], quotes: ['quotes.view'], invoices: ['sales.invoice', 'pay_in.add', 'sales.view_all'], sales_receipts: ['sales.till', 'sales.view_all'], recurring_invoices: ['recurring.edit'], payments_received: ['pay_in.add', 'pay_in.edit'], credit_notes: ['credit.customer'],
+  pos: ['sales.till'], inventory: ['stock.view'], stock_take: ['stock.count'], customers: ['customers.view'], collections: ['sales.collect'], laybys: ['layby'], builders: ['customers.view'], prices: ['stock.view'], quotes: ['quotes.view'], invoices: ['sales.invoice', 'pay_in.add', 'sales.view_all'], sales_receipts: ['sales.till', 'sales.view_all'], recurring_invoices: ['recurring.edit'], payments_received: ['pay_in.add', 'pay_in.edit'], credit_notes: ['credit.customer'],
   vendors: ['suppliers.view'], expenses: ['expenses.view', 'expenses.add'], recurring_expenses: ['recurring.edit'], purchase_orders: ['po.view'], po_upload: ['po.edit'], bills: ['bills.view'], recurring_bills: ['recurring.edit'], payments_made: ['pay_out.add', 'pay_out.edit'], vendor_credits: ['credit.supplier'],
   banking: ['bank.view'], cashups: ['sales.till', 'cash.all', 'cash.hq'], boq: ['boq.view'], calculator: ['calc.use', 'calc.setup'], rfq_matcher: ['quotes.edit', 'boq.edit'], staff: ['staff.view', 'staff.edit'], daily_register: ['staff.attendance'], advances_loans: ['staff.advances'], payroll: ['payroll.view', 'payroll.run'], books: ['books.view'], insights: ['books.view', 'sales.view_all'],
   active_modules: ['settings.edit'], customisation: ['branding.edit', 'settings.edit'], texts: ['texts.edit'], users_roles: ['users.edit', 'roles.edit'], audit_backup: ['audit.view', 'backup'], migration: ['import'], settings: ['settings.edit', 'rates.edit', 'month.lock', 'branding.edit'],
 };
 /** which module each screen belongs to, for switching modules off */
-const MODULE: Partial<Record<NavTab, string>> = { inventory: 'inventory', stock_take: 'inventory', customers: 'sales', quotes: 'sales', invoices: 'sales', sales_receipts: 'sales', recurring_invoices: 'sales', payments_received: 'sales', credit_notes: 'sales', vendors: 'purchases', expenses: 'purchases', recurring_expenses: 'purchases', purchase_orders: 'purchases', po_upload: 'purchases', bills: 'purchases', recurring_bills: 'purchases', payments_made: 'purchases', vendor_credits: 'purchases', boq: 'boq', calculator: 'boq', rfq_matcher: 'boq', banking: 'banking', staff: 'staff_payroll', daily_register: 'staff_payroll', advances_loans: 'staff_payroll', payroll: 'staff_payroll', books: 'accounting', insights: 'accounting' };
+const MODULE: Partial<Record<NavTab, string>> = { inventory: 'inventory', stock_take: 'inventory', prices: 'inventory', customers: 'sales', collections: 'sales', laybys: 'sales', builders: 'sales', quotes: 'sales', invoices: 'sales', sales_receipts: 'sales', recurring_invoices: 'sales', payments_received: 'sales', credit_notes: 'sales', vendors: 'purchases', expenses: 'purchases', recurring_expenses: 'purchases', purchase_orders: 'purchases', po_upload: 'purchases', bills: 'purchases', recurring_bills: 'purchases', payments_made: 'purchases', vendor_credits: 'purchases', boq: 'boq', calculator: 'boq', rfq_matcher: 'boq', banking: 'banking', staff: 'staff_payroll', daily_register: 'staff_payroll', advances_loans: 'staff_payroll', payroll: 'staff_payroll', books: 'accounting', insights: 'accounting' };
 
 const SALES_MENU: { id: NavTab; label: string }[] = [
   { id: 'customers', label: 'Customers' },
   { id: 'quotes', label: 'Quotes' },
   { id: 'invoices', label: 'Invoices' },
+  { id: 'collections', label: 'Goods to Collect' },
+  { id: 'laybys', label: 'Lay-bys' },
   { id: 'sales_receipts', label: 'Sales Receipts' },
   { id: 'recurring_invoices', label: 'Recurring Invoices' },
   { id: 'payments_received', label: 'Payments Received' },
   { id: 'credit_notes', label: 'Credit Notes' },
+  { id: 'builders', label: 'Builders & Rebates' },
 ];
 
 const PURCHASES_MENU: { id: NavTab; label: string }[] = [
@@ -141,7 +154,7 @@ export const App: React.FC = () => {
 
   const lowStockCount = store.products.filter((p) => (!p.kind || p.kind === 'stock') && getTotalStock(p) <= p.reorderLevel).length;
   const toTill = (items: SaleItem[]) => { const m = new Map<string, SaleItem>(); for (const i of items) { const o = m.get(i.productId); m.set(i.productId, o ? { ...o, qty: o.qty + i.qty, lineTotal: Math.round((o.qty + i.qty) * o.unitPrice * 100) / 100 } : i); } setQuote(undefined); setCart([...m.values()]); selectTab('pos'); };
-  const handleSendBoqToPos = (boq: BillOfQuantities) => toTill(boq.sections.flatMap((sec) => sec.items.map((it) => { const p = store.products.find((x) => x.id === it.productId); const qty = Math.ceil(calcBoqItemEffectiveQty(it)); return { productId: p?.id || it.id, sku: p?.sku || 'BOQ-ITEM', name: p?.name || it.description, category: p?.category || 'Other', unit: it.unit, qty, discountPct: 0, unitPrice: it.unitRate, costPrice: 0, lineTotal: Math.round(qty * it.unitRate * 100) / 100, kind: p?.kind || (p ? 'stock' : 'free') }; })));
+  const handleSendBoqToPos = (boq: BillOfQuantities) => toTill(boq.sections.flatMap((sec) => sec.items.map((it) => { const p = store.products.find((x) => x.id === it.productId); const qty = Math.ceil(calcBoqItemEffectiveQty(it)); return { productId: p?.id || it.id, sku: p?.sku || 'BOQ-ITEM', name: p?.name || it.description, category: p?.category || 'Other', unit: it.unit, qty, discountPct: 0, unitPrice: it.unitRate, costPrice: 0, lineTotal: Math.round(qty * it.unitRate * 100) / 100, auto: !!p && it.unitRate === p.sellingPrice, kind: p?.kind || (p ? 'stock' : 'free') }; })));
   const handleLoadQuoteToPos = (d: TradeDocument) => { setQuote({ id: d.id, customerName: d.customerName, contractorId: d.contractorId, branch: d.branch }); setCart(d.items.map((it) => ({ productId: it.productId || it.name, sku: it.sku || '', name: it.name, category: '', unit: it.unit, qty: it.qty, discountPct: it.discountPct || 0, unitPrice: it.unitPrice, costPrice: 0, lineTotal: it.lineTotal, kind: store.products.find((p) => p.id === it.productId)?.kind }))); selectTab('pos'); };
   const menu = (items: { id: NavTab; label: string }[]) => items.filter((i) => may(i.id)).map((item) => <button key={item.id} type="button" className={`nav-subitem ${activeTab === item.id ? 'active-pill' : ''}`} onClick={() => selectTab(item.id)}><span>{item.label}</span></button>);
   const main = (id: NavTab, icon: React.ReactNode, label: string, badge = 0) => may(id) && <button type="button" className={`nav-item ${activeTab === id ? 'active-pill' : ''}`} onClick={() => selectTab(id)}>{icon}<span>{label}</span>{badge > 0 && <span className="nav-badge">{badge}</span>}</button>;
@@ -160,6 +173,7 @@ export const App: React.FC = () => {
           {main('pos', <ShoppingCart size={16} />, 'Point of Sale (Till)')}
           {main('inventory', <Package size={16} />, 'Inventory', lowStockCount)}
           {main('stock_take', <ClipboardCheck size={16} />, 'Stock Take')}
+          {main('prices', <Tags size={16} />, 'Prices')}
           {SALES_MENU.some((i) => may(i.id)) && <button type="button" className="nav-group-toggle" aria-expanded={salesOpen} onClick={() => setSalesOpen((v) => !v)}>{salesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<ShoppingCart size={15} /><span>Sales</span></button>}
           {salesOpen && <div className="nav-submenu">{menu(SALES_MENU)}</div>}
           {PURCHASES_MENU.some((i) => may(i.id)) && <button type="button" className="nav-group-toggle" aria-expanded={purchasesOpen} onClick={() => setPurchasesOpen((v) => !v)}>{purchasesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<ShoppingBag size={15} /><span>Purchases</span></button>}
@@ -169,6 +183,7 @@ export const App: React.FC = () => {
         <div className="sidebar-footer"><div className="mono" style={{ fontSize: 11 }}>{formatShopRateSummary(s)}</div></div>
       </aside>
 
+      {mobileMenuOpen && <button type="button" className="nav-scrim" aria-label="Close menu" onClick={() => setMobileMenuOpen(false)} />}
       <div className="erp-main">
         <header className="erp-topbar">
           <div className="topbar-left"><button type="button" className="mobile-menu-btn" onClick={() => setMobileMenuOpen((v) => !v)} aria-label="Menu">{mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}</button><div className="page-title-block"><h1>{PAGE_TITLES[activeTab]}</h1></div></div>
@@ -191,11 +206,15 @@ export const App: React.FC = () => {
           {store.loaded && !s.exchangeRate && can('rates.edit') && <div className="alert-banner"><span>Set today's ZiG rate before taking ZiG.</span><button className="btn btn-sm" onClick={() => selectTab('settings')}>Open Settings</button></div>}
           {store.loaded && store.products.length === 0 && can('import') && activeTab !== 'migration' && <div className="preview-banner"><span><b>Your company is ready.</b> Bring your items in from Zoho Books or Excel, or add them one by one.</span><button className="btn btn-sm btn-primary" onClick={() => selectTab('migration')}>Import data</button></div>}
 
-          {!store.loaded ? <Empty title="Getting your company ready…" /> : !may(activeTab) ? <Empty title="This screen is not open to you">Ask the owner if you need it.</Empty> : <React.Fragment key={store.activeOrgId}>
+          {!store.loaded ? <Empty title="Getting your company ready…" /> : !may(activeTab) ? <Empty title="This screen is not open to you">Ask the owner if you need it.</Empty> : <React.Suspense key={store.activeOrgId} fallback={<Empty title="Opening…" />}>
             {(activeTab === 'pos' || activeTab === 'sales_receipts') && <PosView key={activeTab} receiptsOnly={activeTab === 'sales_receipts'} initialCart={cart} quote={quote} onClearInitialCart={() => { setCart(undefined); setQuote(undefined); }} />}
             {activeTab === 'inventory' && <InventoryView />}
             {activeTab === 'stock_take' && <StockTakeView />}
             {activeTab === 'customers' && <ContractorsView />}
+            {activeTab === 'collections' && <Collections />}
+            {activeTab === 'laybys' && <Laybys onNew={() => selectTab('pos')} />}
+            {activeTab === 'builders' && <Builders />}
+            {activeTab === 'prices' && <PriceList />}
             {activeTab === 'quotes' && <DocumentsView onLoadQuoteToPos={handleLoadQuoteToPos} />}
             {(activeTab === 'invoices' || activeTab === 'recurring_invoices' || activeTab === 'payments_received' || activeTab === 'credit_notes') && <SalesLedgerView mode={activeTab} />}
             {(activeTab === 'vendors' || activeTab === 'purchase_orders') && <ProcurementView mode={activeTab} />}
@@ -214,7 +233,7 @@ export const App: React.FC = () => {
             {activeTab === 'texts' && <Texts onPoint={() => setPoint(true)} />}
             {activeTab === 'migration' && <MigrationView />}
             {activeTab === 'settings' && <SettingsView />}
-          </React.Fragment>}
+          </React.Suspense>}
         </main>
       </div>
       {toast && <div className="toast" role="status">{toast}</div>}

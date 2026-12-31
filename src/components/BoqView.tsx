@@ -87,14 +87,14 @@ export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> =
     setIsBuilderOpen(true);
   };
 
-  const openEditBoq = (b: BillOfQuantities) => {
-    setEditingId(b.id);
-    setBoqNumber(b.boqNumber);
-    setProjectTitle(b.projectTitle);
+  const openEditBoq = (b: BillOfQuantities, copy = false) => {
+    setEditingId(copy ? null : b.id);
+    setBoqNumber(copy ? '' : b.boqNumber);
+    setProjectTitle(copy ? `${b.projectTitle} (copy)` : b.projectTitle);
     setClientName(b.clientName);
     setContractorId(b.contractorId || '');
     setSiteLocation(b.siteLocation);
-    setStatus(b.status);
+    setStatus(copy ? 'Draft' : b.status);
     setContingencyPct(b.contingencyPct);
     setSections(JSON.parse(JSON.stringify(b.sections)));
     setIsBuilderOpen(true);
@@ -775,6 +775,7 @@ export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> =
                         >
                           <Printer size={13} /> Print
                         </button>
+                        {store.can('boq.edit') && <button type="button" className="btn btn-sm" title="Make a new one like this" aria-label={`Copy ${b.boqNumber}`} onClick={() => openEditBoq(b, true)}>Copy</button>}
                         <button
                           className="btn btn-sm"
                           onClick={() => handleConvertBoqToQuote(b)}

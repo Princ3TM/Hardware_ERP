@@ -38,13 +38,15 @@ create table app.accounts (org uuid not null references app.orgs on delete casca
 
 create table app.products (
   id uuid primary key default gen_random_uuid(), org uuid not null references app.orgs on delete cascade, sku text not null, barcode text, name text not null check (length(trim(name)) between 1 and 160),
-  category text not null default 'Hardware & Tools', unit text not null default 'each', kind text not null default 'stock' check (kind in ('stock','service','deposit')),
+  category text not null default 'Hardware & Tools', unit text not null default 'each', kind text not null default 'stock' check (kind in ('stock','service','deposit','kit')),
   price numeric(14,2) not null default 0 check (price >= 0), cost numeric(16,6) not null default 0 check (cost >= 0), qty numeric(16,3) not null default 0, value numeric(16,2) not null default 0,
   reorder numeric(14,3) not null default 0, data jsonb not null default '{}', gone boolean not null default false, rev bigint not null default 1, updated_at timestamptz not null default now());
 create unique index products_sku on app.products (org, upper(sku)) where not gone;
 create unique index products_barcode on app.products (org, barcode) where not gone and barcode is not null;
 create index products_rev on app.products (org, rev);
 create table app.stock (org uuid not null, product uuid not null references app.products, branch text not null, qty numeric(16,3) not null default 0, primary key (product, branch));
+create table app.holds (src uuid not null, org uuid not null references app.orgs on delete cascade, product uuid not null references app.products, branch text not null, qty numeric(16,3) not null check (qty > 0), primary key (src, product)); -- promised to a customer: paid for but not collected, or on a lay-by
+create index on app.holds (product);
 create table app.moves (id bigint generated always as identity primary key, org uuid not null references app.orgs on delete cascade, product uuid not null references app.products, branch text not null, qty numeric(16,3) not null, value numeric(16,2) not null,
   kind text not null, src uuid, date date not null, at timestamptz not null default now(), by_name text);
 create index on app.moves (org, product, at);

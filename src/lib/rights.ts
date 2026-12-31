@@ -12,6 +12,8 @@ export const RIGHTS: { heading: string; items: Right[] }[] = [
     { key: "sales.void", label: "Void a sale", hint: "Otherwise a manager's PIN is needed" },
     { key: "sales.view_all", label: "See everyone's sales", hint: "Otherwise only their own" },
     { key: "sales.backdate", label: "Date an invoice in the past" },
+    { key: "sales.collect", label: "Hand over goods already paid for", hint: "Paid now, collected later" },
+    { key: "layby", label: "Open lay-bys and take their payments" },
     { key: "approve", label: "Approve with a PIN", hint: "Can say yes at the till, up to their own rights and discount limit" },
   ] },
   { heading: "Customers and quotes", items: [

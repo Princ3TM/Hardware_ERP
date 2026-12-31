@@ -20,7 +20,7 @@ Accounts, stock, till, buying, payroll and estimating for hardware shops. One sy
 ## Going live
 
 1. Make a Supabase project. Nothing else should share it.
-2. `supabase link`, then `supabase db push`. This runs the four files in `supabase/migrations/` in order.
+2. `supabase link`, then `supabase db push`. This runs the files in `supabase/migrations/` in order. Or paste `buildforge-database.sql` into the project's SQL Editor and press Run: it is the same files in one, and it marks them as done.
 3. `supabase functions deploy staff`. The function checks each request itself; people signing in with a mobile number have no session yet.
 4. Authentication settings: Site URL = the web address; add it to the redirect list; password length 8; set up an email service (SMTP) so "Forgot password" emails arrive.
 5. Fill `.env`, run `npm run build`, and put `dist/` on the web host. It must be HTTPS.

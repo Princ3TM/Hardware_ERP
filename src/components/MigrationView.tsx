@@ -32,6 +32,7 @@ function guessMapping(
       category: find([/category/, /group/, /department/]),
       unit: find([/^unit/, /uom/, /measure/]),
       sellingPrice: find([/^(selling.?|sales.?)?(rate|price)$/, /sell/, /sales.?price/, /^rate/]),
+      tradePrice: find([/trade/, /wholesale/]),
       costPrice: find([/purchase.?(rate|price)/, /cost/, /buy/]),
       stock: find([/stock.?on.?hand/, /on.?hand/, /quantity/, /qty/, /^stock$/, /opening.?stock/]),
       reorderLevel: find([/reorder/, /min.?stock/]),
@@ -162,7 +163,7 @@ export const MigrationView: React.FC = () => {
       return i >= 0 ? (row[i] || '').trim() : '';
     };
 
-    if (entity === 'products') return parsed.rows.map((row, i) => ({ row: i + 2, sku: cell(row, 'sku') || undefined, barcode: cell(row, 'barcode') || undefined, name: cell(row, 'name'), category: cell(row, 'category') || 'Hardware & Tools', unit: cell(row, 'unit').toLowerCase() || 'each', costPrice: toNum(cell(row, 'costPrice')), sellingPrice: toNum(cell(row, 'sellingPrice')), stock: toNum(cell(row, 'stock')), reorderLevel: toNum(cell(row, 'reorderLevel')), supplierName: cell(row, 'supplierName') })) as Record<string, unknown>[];
+    if (entity === 'products') return parsed.rows.map((row, i) => ({ row: i + 2, sku: cell(row, 'sku') || undefined, barcode: cell(row, 'barcode') || undefined, name: cell(row, 'name'), category: cell(row, 'category') || 'Hardware & Tools', unit: cell(row, 'unit').toLowerCase() || 'each', costPrice: toNum(cell(row, 'costPrice')), sellingPrice: toNum(cell(row, 'sellingPrice')), ...(cell(row, 'tradePrice') ? { tradePrice: toNum(cell(row, 'tradePrice')) } : {}), stock: toNum(cell(row, 'stock')), reorderLevel: toNum(cell(row, 'reorderLevel')), supplierName: cell(row, 'supplierName') })) as Record<string, unknown>[];
     if (entity === 'contractors') return parsed.rows.map((row, i) => ({ row: i + 2, companyName: cell(row, 'companyName'), contactPerson: cell(row, 'contactPerson'), phone: cell(row, 'phone'), activeSite: cell(row, 'activeSite'), creditLimit: toNum(cell(row, 'creditLimit')), openingBalance: toNum(cell(row, 'currentBalance')), paymentTermsDays: toNum(cell(row, 'paymentTermsDays')) ?? 30 })) as Record<string, unknown>[];
     return parsed.rows.map((row, i) => ({ row: i + 2, name: cell(row, 'name'), category: cell(row, 'category') || 'Hardware & Tools', contactName: cell(row, 'contactName'), phone: cell(row, 'phone'), leadTimeDays: toNum(cell(row, 'leadTimeDays')) ?? 3, openingBalance: toNum(cell(row, 'openingBalance')) })) as Record<string, unknown>[];
   }, [parsed, mapping, entity, settings.branches, targetBranch]);
@@ -186,6 +187,7 @@ export const MigrationView: React.FC = () => {
       { name: 'unit', label: 'Unit (bag/length/m³)' },
       { name: 'costPrice', label: 'Cost Price' },
       { name: 'sellingPrice', label: 'Selling Price' },
+      { name: 'tradePrice', label: 'Trade Price' },
       { name: 'stock', label: 'Opening Stock Qty' },
       { name: 'reorderLevel', label: 'Reorder Level' },
       { name: 'supplierName', label: 'Supplier' },

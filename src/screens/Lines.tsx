@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import type { Product } from '../types';
 import { useErp } from '../lib/erp';
+import { shopPrice } from '../utils/format';
 
-export interface Line { key: string; productId?: string; sku: string; name: string; unit: string; qty: number; unitPrice: number; discountPct: number; kind?: string }
+export interface Line { key: string; productId?: string; sku: string; name: string; unit: string; qty: number; unitPrice: number; discountPct: number; kind?: string; auto?: boolean }
 export const lineOf = (p: Product, qty = 1, price = p.sellingPrice): Line => ({ key: p.id, productId: p.id, sku: p.sku, name: p.name, unit: p.unit, qty, unitPrice: price, discountPct: 0, kind: p.kind });
 export const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 export const lineTotal = (l: Line) => r2(l.qty * l.unitPrice * (1 - l.discountPct / 100));
@@ -15,9 +16,10 @@ export const ItemSearch: React.FC<{ onPick: (p: Product) => void; stockOnly?: bo
 };
 
 /** the lines of an invoice, quotation or order */
-export const Lines: React.FC<{ lines: Line[]; set: (l: Line[]) => void; cost?: boolean; noPrice?: boolean }> = ({ lines, set, cost, noPrice }) => {
-  const { store, money, can } = useErp(); const up = (k: string, x: Partial<Line>) => set(lines.map((l) => (l.key === k ? { ...l, ...x } : l)));
-  const add = (p: Product) => { const old = lines.find((l) => l.productId === p.id); if (old) up(old.key, { qty: old.qty + 1 }); else set([...lines, lineOf(p, 1, cost ? p.costPrice : p.sellingPrice)]); }; const num = (l: Line, k: 'qty' | 'unitPrice' | 'discountPct', w: number, name: string) => <input className="input mono num" style={{ width: w }} type="number" min="0" step="any" aria-label={`${name}, ${l.name}`} value={Number.isFinite(l[k]) ? l[k] : ''} onChange={(e) => up(l.key, { [k]: e.target.value === '' ? NaN : Number(e.target.value) })} onBlur={() => { if (!Number.isFinite(l[k])) up(l.key, { [k]: 0 }); }} />;
+export const Lines: React.FC<{ lines: Line[]; set: (l: Line[]) => void; cost?: boolean; noPrice?: boolean; tier?: string }> = ({ lines, set, cost, noPrice, tier }) => {
+  const { store, money, can } = useErp(); const priced = (l: Line): Line => { const p = l.auto ? store.products.find((x) => x.id === l.productId) : undefined; return p ? { ...l, unitPrice: shopPrice(p, tier, l.qty || 0) } : l; }; const up = (k: string, x: Partial<Line>) => set(lines.map((l) => (l.key === k ? priced({ ...l, ...('unitPrice' in x ? { auto: false } : {}), ...x }) : l)));
+  useEffect(() => { if (lines.some((l) => l.auto)) set(lines.map(priced)); }, [tier]); // eslint-disable-line
+  const add = (p: Product) => { const old = lines.find((l) => l.productId === p.id); if (old) up(old.key, { qty: old.qty + 1 }); else set([...lines, cost ? lineOf(p, 1, p.costPrice) : { ...lineOf(p, 1, shopPrice(p, tier, 1)), auto: true }]); }; const num = (l: Line, k: 'qty' | 'unitPrice' | 'discountPct', w: number, name: string) => <input className="input mono num" style={{ width: w }} type="number" min="0" step="any" aria-label={`${name}, ${l.name}`} value={Number.isFinite(l[k]) ? l[k] : ''} onChange={(e) => up(l.key, { [k]: e.target.value === '' ? NaN : Number(e.target.value) })} onBlur={() => { if (!Number.isFinite(l[k])) up(l.key, { [k]: 0 }); }} />;
   return <div><ItemSearch onPick={add} stockOnly={cost} />{lines.length > 0 && <div className="table-wrap" style={{ marginTop: 10 }}><table className="erp-table"><thead><tr><th>Item</th><th className="num">Quantity</th>{!noPrice && <><th className="num">{cost ? 'Cost each' : 'Price'}</th>{!cost && <th className="num">Disc %</th>}<th className="num">Total</th></>}<th /></tr></thead><tbody>{lines.map((l) => { const open = store.products.find((p) => p.id === l.productId)?.openPrice; return <tr key={l.key}><td><b>{l.name}</b><div className="mono" style={{ fontSize: 11 }}>{l.sku}</div></td><td className="num" style={{ whiteSpace: 'nowrap' }}>{num(l, 'qty', 84, 'Quantity')} {l.unit}</td>{!noPrice && <><td className="num">{cost || open || can('sales.price') || l.kind === 'free' ? num(l, 'unitPrice', 92, 'Price') : money(l.unitPrice)}</td>{!cost && <td className="num">{num(l, 'discountPct', 64, 'Discount')}</td>}<td className="num"><b>{money(lineTotal({ ...l, qty: l.qty || 0, unitPrice: l.unitPrice || 0, discountPct: l.discountPct || 0 }))}</b></td></>}<td><button type="button" className="btn btn-sm btn-danger-ghost" aria-label={`Remove ${l.name}`} onClick={() => set(lines.filter((x) => x.key !== l.key))}><Trash2 size={12} /></button></td></tr>; })}</tbody></table></div>}</div>;
 };
 export function useTotals(lines: Line[]) { const { store, s } = useErp(); const free = (l: Line) => l.kind === 'deposit' || !!store.products.find((p) => p.id === l.productId)?.vatExempt; const sub = r2(lines.reduce((n, l) => n + (lineTotal(l) || 0), 0)); const vat = r2((lines.filter((l) => !free(l)).reduce((n, l) => n + (lineTotal(l) || 0), 0) * s.vatRate) / 100); return { sub, vat, total: r2(sub + vat) }; }

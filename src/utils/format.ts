@@ -1,5 +1,6 @@
 import { DEFAULT_CATEGORIES } from '../types';
 import type {
+  Contractor,
   BankPlace,
   Currency,
   BillOfQuantities,
@@ -37,6 +38,16 @@ export function getTotalStock(product: Product): number {
   );
 }
 
+/** a polite WhatsApp message listing what is late, oldest first */
+export function reminder(sales: Sale[], shop: string, money: (v: number) => string, c?: Contractor, one?: Sale): string {
+  const now = new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 10); const mine = sales.filter((x) => (x.balanceDue || 0) > 0 && !!x.dueDate && x.dueDate < now && (c ? x.contractorId === c.id : x.id === one?.id)).sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || '')); if (!mine.length) return '';
+  const days = (x: Sale) => Math.round((Date.parse(now) - Date.parse(x.dueDate!)) / 864e5);
+  return `https://wa.me/${normalizeWhatsAppPhone(c?.phone || one?.customerPhone)}?text=${encodeURIComponent(`Good day ${c?.contactPerson || c?.companyName || one?.customerName}\n\nThis is a friendly reminder from ${shop}. Still to be paid:\n${mine.map((x) => `• ${x.invoiceNumber}, due ${x.dueDate}, ${days(x)} days late: ${money(x.balanceDue || 0)}`).join('\n')}\nTotal: ${money(mine.reduce((n, x) => n + (x.balanceDue || 0), 0))}\n\nIf you have already paid, please send us the proof. Thank you.`)}`;
+}
+/** the lowest price this customer is entitled to. The database works it out the same way */
+export function shopPrice(p: Product, tier?: string, qty = 1): number { const v = [p.sellingPrice]; if (tier === 'trade' && p.tradePrice) v.push(p.tradePrice); if (p.bulkQty && qty >= p.bulkQty && p.bulkPrice) v.push(p.bulkPrice); return Math.min(...v); }
+/** what may still be sold: on the shelf, less what other customers have paid for */
+export function getFreeStock(p: Product, branch: string): number { return Math.round((getBranchStock(p, branch) - (p.held?.[branch] || 0)) * 1000) / 1000; }
 export function getBranchStock(product: Product, branch: string): number {
   return Number(product.branchStock?.[branch] || 0);
 }

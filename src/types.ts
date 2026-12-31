@@ -104,7 +104,15 @@ export interface Product {
   supplierName: string;
   branchStock: Record<string, number>;
   /** stock: counted. service: delivery, cutting. deposit: money held and given back */
-  kind?: 'stock' | 'service' | 'deposit';
+  kind?: 'stock' | 'service' | 'deposit' | 'kit';
+  tradePrice?: number;
+  bulkPrice?: number;
+  bulkQty?: number;
+  /** ZIMRA goods code */
+  hsCode?: string;
+  parts?: { productId: string; qty: number }[];
+  /** paid for or on lay-by, still in the yard */
+  held?: Record<string, number>;
   vatExempt?: boolean;
   openPrice?: boolean;
   bulkOf?: string;
@@ -120,6 +128,11 @@ export interface SaleItem {
   qty: number;
   discountPct?: number;
   returnedQty?: number;
+  collectedQty?: number;
+  returnedHeld?: number;
+  /** the price follows the quantity and the customer until someone types one */
+  auto?: boolean;
+  parts?: { productId: string; name: string; unit: string; qty: number }[];
   kind?: string;
   unitPrice: number;
   costPrice: number;
@@ -135,6 +148,7 @@ export interface SplitPaymentLine {
   rate?: number;
   baseUsd: number;
   reference?: string;
+  builderId?: string;
 }
 
 export interface Sale {
@@ -169,6 +183,13 @@ export interface Sale {
   servedById?: string;
   customerTaxNumber?: string;
   approvedBy?: string;
+  collect?: 'Waiting' | 'Done';
+  ownerPhone?: string;
+  builderId?: string;
+  builderName?: string;
+  rebate?: number;
+  laybyNumber?: string;
+  fiscal?: FiscalResult;
   warnings?: string[];
   /** made without internet and not sent yet */
   waiting?: boolean;
@@ -238,7 +259,13 @@ export interface Contractor {
   email?: string;
   taxNumber?: string;
   blocked?: boolean;
+  priceTier?: 'retail' | 'trade';
 }
+
+export interface FiscalResult { test?: boolean; qr?: string; code?: string; no?: number; day?: number; device?: number; at?: string }
+export interface Collection { id: string; collectionNumber: string; at: string; date: string; saleId: string; invoiceNumber: string; customerName: string; ownerPhone?: string; branch: string; collectedBy: string; vehicle?: string; by: string; signatureDataUrl?: string; done?: boolean; items: { name: string; qty: number; unit?: string; left: number }[] }
+export interface Layby { id: string; laybyNumber: string; date: string; dueDate: string; branch: string; customerName: string; customerPhone: string; total: number; paid: number; balance: number; status: string; invoiceNumber?: string; items: SaleItem[]; payments: { no: string; date: string; method: string; currency: string; amount: number; baseUsd: number }[] }
+export interface Builder { id: string; name: string; phone?: string; ratePct: number; active?: boolean; balance: number; earned: number }
 
 export interface Supplier {
   id: string;
@@ -634,6 +661,10 @@ export type NavTab =
   | 'inventory'
   | 'stock_take'
   | 'customers'
+  | 'collections'
+  | 'laybys'
+  | 'builders'
+  | 'prices'
   | 'quotes'
   | 'invoices'
   | 'sales_receipts'

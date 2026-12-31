@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { PRACTICE, startPractice } from './lib/db';
 import { HardwareLoader } from './components/HardwareLoader';
+import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import '@fontsource/ibm-plex-mono/latin-600.css';
 import './index.css';
 
 const Start = () => {

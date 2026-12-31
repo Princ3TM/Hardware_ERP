@@ -46,19 +46,20 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   const [catalogDrawerOpen, setCatalogDrawerOpen] = useState(false);
   const [drawerSearch, setDrawerSearch] = useState('');
   const [drawerCat, setDrawerCat] = useState('All');
-  const [cart, setCart] = useState<SaleItem[]>(() => initialCart || []);
+  const cartKey = `bf-cart:${store.activeOrgId}:${store.my.id}`; const [kept] = useState<{ cart?: SaleItem[]; quoteId?: string; customerName?: string; contractorId?: string }>(() => { if (receiptsOnly || initialCart) return {}; try { return JSON.parse(localStorage.getItem(cartKey) || '{}'); } catch { return {}; } });
+  const [cart, setCart] = useState<SaleItem[]>(() => initialCart || kept.cart || []);
   const heldKey = `bf-held:${store.activeOrgId}:${store.my.id}`;
   const [heldCarts, setHeld] = useState<HeldCart[]>(() => { try { return JSON.parse(localStorage.getItem(heldKey) || '[]'); } catch { return []; } });
   const setHeldCarts = (f: HeldCart[] | ((p: HeldCart[]) => HeldCart[])) => setHeld((p) => { const n = typeof f === 'function' ? f(p) : f; try { localStorage.setItem(heldKey, JSON.stringify(n)); } catch { /* fine */ } return n; });
-  const [quoteId, setQuoteId] = useState<string | undefined>();
+  const [quoteId, setQuoteId] = useState<string | undefined>(kept.quoteId);
   const [floatOpen, setFloatOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const [refundBy, setRefundBy] = useState('Cash (USD)');
   const [changeBy, setChangeBy] = useState('Cash (USD)');
   const [older, setOlder] = useState('');
   const [found, setFound] = useState<Sale[] | null>(null);
-  const [customerName, setCustomerName] = useState('Walk-in Cash Customer');
-  const [contractorId, setContractorId] = useState('');
+  const [customerName, setCustomerName] = useState(kept.customerName || 'Walk-in Cash Customer');
+  const [contractorId, setContractorId] = useState(kept.contractorId || '');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Cash (USD)');
   const [submitting, setSubmitting] = useState(false);
   const [receiptSale, setReceiptSale] = useState<Sale | null>(null);
@@ -77,6 +78,8 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   const [restockOnReturn, setRestockOnReturn] = useState(true);
 
   const maxDiscountPct = store.my.maxDiscount;
+  React.useEffect(() => { if (!receiptsOnly) try { localStorage.setItem(cartKey, JSON.stringify({ cart, quoteId, customerName, contractorId })); } catch { /* full or private */ } }, [cart, quoteId, customerName, contractorId]); // eslint-disable-line
+  const short = (x: SaleItem) => { const p = products.find((y) => y.id === x.productId); return p && (!p.kind || p.kind === 'stock') && x.qty > getBranchStock(p, branch) ? getBranchStock(p, branch) : null; };
 
   React.useEffect(() => { if (myShift) setBranch(myShift.branch); }, [myShift?.id]); // eslint-disable-line
   React.useEffect(() => {
@@ -261,7 +264,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
     setSubmitting(true);
     try {
       const saved = await store.recordSale({ branch, customerName: selectedContractor?.companyName || customerName.trim() || 'Walk-in Cash Customer', customerPhone: selectedContractor?.phone, contractorId: selectedContractor?.id, quoteId, items: cart, payments: parts.map((p) => ({ ...p, rate: p.currency === 'USD' ? 1 : settings.rates[p.currency] })), change: { method: changeBy }, onCredit, subtotal, vatAmount, total });
-      if (saved) { setPayModalOpen(false); setSplitParts([]); setReceiptSale(saved); setCart([]); setQuoteId(undefined); setContractorId(''); setCustomerName('Walk-in Cash Customer'); if (!saved.waiting) onNotify(`${saved.invoiceNumber} saved.`); }
+      if (saved) { setPayModalOpen(false); setSplitParts([]); setReceiptSale(saved); setCart([]); setQuoteId(undefined); setContractorId(''); setPaymentMethod('Cash (USD)'); setCustomerName('Walk-in Cash Customer'); if (!saved.waiting) onNotify(`${saved.invoiceNumber} saved.`); }
     } finally { setSubmitting(false); }
   };
 
@@ -524,7 +527,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
               {cart.length > 0 && (
                 <button
                   className="btn btn-sm btn-danger-ghost"
-                  onClick={() => setCart([])}
+                  onClick={() => { setCart([]); setQuoteId(undefined); }}
                 >
                   Clear
                 </button>
@@ -601,6 +604,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
                           {item.discountPct ? ` · ${item.discountPct}% off` : ''}
                         </div>
                       </div>
+                      {short(item) !== null && <span className="badge badge-warning">{short(item)} in stock</span>}
                       <strong className="mono" style={{ fontSize: 13 }}>
                         {money(item.lineTotal)}
                       </strong>

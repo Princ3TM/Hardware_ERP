@@ -60,7 +60,7 @@ const PAGE_TITLES: Record<NavTab, string> = {
   po_upload: 'Purchase Order From a Document',
   stock_take: 'Stock Take',
   texts: 'Words and Menu Names',
-  rfq_matcher: 'Upload BOQ / Quote Photo',
+  rfq_matcher: 'Quote From a List',
   cashups: 'Till Cash-Ups',
   staff: 'Staff',
   daily_register: 'Daily Register',
@@ -72,7 +72,7 @@ const PAGE_TITLES: Record<NavTab, string> = {
   settings: 'Settings',
   customisation: 'Customisation',
   users_roles: 'Users & Roles',
-  audit_backup: 'Audit Log & Backup',
+  audit_backup: 'Activity Log & Backup',
   migration: 'Import Data',
 };
 

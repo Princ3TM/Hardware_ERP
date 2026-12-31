@@ -318,7 +318,7 @@ export interface TradeDocument {
   note?: string;
 }
 
-export interface ShiftMoney { expected: number; usd: number; float: number; in: number; out: number; toHq: number }
+export interface ShiftMoney { blind?: boolean; expected: number; usd: number; float: number; in: number; out: number; toHq: number }
 export interface HqCash { id: string; no: string; date: string; shiftId: string; shiftNumber: string; branch: string; currency: string; amount: number; carriedBy: string; sentBy: string; status: 'On the way' | 'Received'; received?: number; gap?: number; receivedBy?: string; receivedAt?: string; signatureDataUrl?: string; note?: string }
 export interface TillShift {
   id: string;

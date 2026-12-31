@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Upload } from 'lucide-react';
 import { useErp } from '../lib/erp';
 import { applyBrandColor, applyUiCustomisation, buildThemeFromHex, loadDevicePrefs, processFavicon, processShopLogo, saveDevicePrefs } from '../utils/theme';
 import { today } from '../utils/format';
-import { downloadCsv, Empty, Field, Tick, useBusy } from './Kit';
+import { downloadCsv, Empty, Field, Tick, useBusy, useList } from './Kit';
+import { useFind } from './Find';
 import { HardwareLoader, type LoadingVariant } from './HardwareLoader';
 import { People } from '../screens/People';
 
@@ -28,6 +29,6 @@ const Look: React.FC = () => {
 };
 
 const Log: React.FC = () => {
-  const { store, can } = useErp(); const [q, setQ] = useState(''); const [d, setD] = useState(''); const [page, setPage] = useState(1); const list = store.activityLogs.filter((a) => (!d || a.timestamp.startsWith(d)) && `${a.actorName} ${a.action} ${a.reference} ${a.details}`.toLowerCase().includes(q.toLowerCase())).sort((a, b) => b.timestamp.localeCompare(a.timestamp)); const show = list.slice((page - 1) * 50, page * 50);
-  return <div>{can('audit.view') && <div className="panel"><div className="panel-header"><div><h2 className="panel-title">Activity log</h2><p className="panel-subtitle">Who did what, and when. It cannot be changed or deleted by anyone.</p></div><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><input className="input" style={{ width: 190 }} placeholder="Find" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /><input className="input" type="date" aria-label="Day" style={{ width: 150 }} value={d} onChange={(e) => { setD(e.target.value); setPage(1); }} /><button className="btn" onClick={() => downloadCsv(`activity-${today()}.csv`, [['When', 'Who', 'What', 'Record', 'Details'], ...list.map((a) => [a.timestamp, a.actorName, a.action, a.reference, a.details])])}>Download</button></div></div>{show.length === 0 ? <Empty title="Nothing here" /> : <div className="table-wrap"><table className="erp-table"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Record</th><th>Details</th></tr></thead><tbody>{show.map((a) => <tr key={a.id}><td className="mono" style={{ whiteSpace: 'nowrap' }}>{a.timestamp}</td><td>{a.actorName}</td><td><b>{a.action}</b></td><td className="mono">{a.reference}</td><td>{a.details}</td></tr>)}</tbody></table></div>}{list.length > 50 && <div style={{ display: 'flex', gap: 8, justifyContent: 'center', padding: 12, alignItems: 'center' }}><button className="btn btn-sm" disabled={page === 1} onClick={() => setPage(page - 1)}>Newer</button><span>{page} / {Math.ceil(list.length / 50)}</span><button className="btn btn-sm" disabled={page * 50 >= list.length} onClick={() => setPage(page + 1)}>Older</button></div>}</div>}</div>;
+  const { store, can } = useErp(); const all = useMemo(() => [...store.activityLogs].sort((a, b) => b.timestamp.localeCompare(a.timestamp)), [store.activityLogs]); const F = useFind(all, { kind: 'activity', no: (a) => a.reference, words: (a) => [a.actorName, a.action, a.details], hint: 'Record number, person or words' }); const L = useList(F.rows, (a) => a.timestamp);
+  return !can('audit.view') ? null : <div className="panel"><div className="panel-header"><div><h2 className="panel-title">Activity log</h2><p className="panel-subtitle">Who did what, and when. It cannot be changed or deleted by anyone.</p></div><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{F.box}{L.dates}<button className="btn" onClick={() => downloadCsv(`activity-${today()}.csv`, [['When', 'Who', 'What', 'Record', 'Details'], ...L.kept.map((a) => [a.timestamp, a.actorName, a.action, a.reference, a.details])])}>Download</button></div></div>{F.none(L.kept.length, <Empty title="Nothing here" />, L.any) || <div className="table-wrap"><table className="erp-table"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Record</th><th>Details</th></tr></thead><tbody>{L.rows.map((a) => <tr key={a.id}><td className="mono" style={{ whiteSpace: 'nowrap' }}>{a.timestamp}</td><td>{a.actorName}</td><td><b>{a.action}</b></td><td className="mono">{a.reference}</td><td>{a.details}</td></tr>)}</tbody></table></div>}{L.pages}</div>;
 };

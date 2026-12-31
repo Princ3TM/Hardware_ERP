@@ -127,6 +127,8 @@ export interface SaleItem {
   unit: string;
   qty: number;
   discountPct?: number;
+  /** the shop's own price at the time, when it was different */
+  listPrice?: number;
   returnedQty?: number;
   collectedQty?: number;
   returnedHeld?: number;
@@ -260,15 +262,23 @@ export interface Contractor {
   taxNumber?: string;
   blocked?: boolean;
   priceTier?: 'retail' | 'trade';
+  no?: string;
+  address?: string;
+  vatNumber?: string;
+  notes?: string;
 }
 
 export interface FiscalResult { test?: boolean; qr?: string; code?: string; no?: number; day?: number; device?: number; at?: string }
 export interface Collection { id: string; collectionNumber: string; at: string; date: string; saleId: string; invoiceNumber: string; customerName: string; ownerPhone?: string; branch: string; collectedBy: string; vehicle?: string; by: string; signatureDataUrl?: string; done?: boolean; items: { name: string; qty: number; unit?: string; left: number }[] }
 export interface Layby { id: string; laybyNumber: string; date: string; dueDate: string; branch: string; customerName: string; customerPhone: string; total: number; paid: number; balance: number; status: string; invoiceNumber?: string; items: SaleItem[]; payments: { no: string; date: string; method: string; currency: string; amount: number; baseUsd: number }[] }
-export interface Builder { id: string; name: string; phone?: string; ratePct: number; active?: boolean; balance: number; earned: number }
+export interface Builder { id: string; no?: string; name: string; phone?: string; ratePct: number; active?: boolean; balance: number; earned: number }
 
 export interface Supplier {
   id: string;
+  no?: string;
+  address?: string;
+  vatNumber?: string;
+  notes?: string;
   name: string;
   category: ConstructionCategory;
   contactName: string;
@@ -311,6 +321,8 @@ export interface PurchaseOrder {
 
 export interface TradeDocItem {
   discountPct?: number;
+  /** the shop's own price at the time, when it was different */
+  listPrice?: number;
   productId?: string;
   sku?: string;
   name: string;
@@ -414,6 +426,7 @@ export interface JournalEntry {
 
 export interface StockAdjustment {
   id: string;
+  no?: string;
   date: string;
   branch: string;
   productId: string;
@@ -549,6 +562,7 @@ export interface PaymentRecord {
 
 export interface RecurringTemplate {
   id: string;
+  no?: string;
   profileName: string;
   kind: 'invoice' | 'expense' | 'bill';
   partyName: string;
@@ -623,13 +637,14 @@ export interface ChartAccount {
 }
 
 /** a photo or document kept as proof */
-export interface KeptFile { id: string; path: string; name: string; mime: string; size: number; forId: string; forKind: string; by: string; at: string }
+export interface KeptFile { id: string; no?: string; path: string; name: string; mime: string; size: number; forId: string; forKind: string; by: string; at: string }
 
 export interface CalcMaterial { name: string; unit: string; by: 'part' | 'unit' | 'per'; amount: number; packVolume?: number; of?: string; whole: boolean; productId?: string }
-export interface Calculator { id: string; name: string; measure: 'volume' | 'area' | 'length' | 'count'; note: string; dryFactor: number; wastagePct: number; openings: boolean; active: boolean; materials: CalcMaterial[] }
+export interface Calculator { id: string; no?: string; name: string; measure: 'volume' | 'area' | 'length' | 'count'; note: string; dryFactor: number; wastagePct: number; openings: boolean; active: boolean; materials: CalcMaterial[] }
 
 export interface AttendanceRecord {
   id: string;
+  no?: string;
   date: string;
   employeeId: string;
   employeeCode: string;

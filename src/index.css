@@ -1306,3 +1306,11 @@ table.erp-table tbody tr:hover {
 .till-extras { display: grid; gap: 8px; margin-top: 10px; }
 .nav-scrim { display: none; }
 @media (max-width: 820px) { .nav-scrim { display: block; position: fixed; inset: 0; z-index: 29; border: 0; background: transparent; } }
+.find-box { position: relative; display: inline-flex; align-items: center; max-width: 100%; } .find-box > svg { position: absolute; left: 10px; color: var(--text-muted); pointer-events: none; } .find-box .input { padding-left: 31px; padding-right: 30px; width: 100%; } .find-box button, .pick-x { position: absolute; right: 5px; border: 0; background: none; color: var(--text-muted); padding: 6px; cursor: pointer; border-radius: 6px; line-height: 0; } .find-box button:hover, .pick-x:hover { background: var(--accent-soft); color: var(--accent); }
+.find-busy { animation: find-busy 0.9s ease-in-out infinite; } @keyframes find-busy { 50% { opacity: 0.25; } }
+.pick .input { padding-right: 96px; } .pick-no { position: absolute; right: 32px; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--text-muted); pointer-events: none; } .pick-x { top: 50%; transform: translateY(-50%); }
+.pick-list.over { position: fixed; right: auto; bottom: auto; z-index: 400; max-height: 270px; overflow-y: auto; margin: 0; } .pick-list.over button.on { background: var(--accent-soft); } .pick-list.over small { color: var(--text-muted); white-space: nowrap; } .pick-none { padding: 10px 12px; font-size: 13px; color: var(--text-muted); }
+.party-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 14px; } .party-head h2 { margin: 0; font-size: 20px; } .party-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 20px; margin: 0; } .party-facts dt { font-size: 11.5px; color: var(--text-muted); } .party-facts dd { margin: 2px 0 0; font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .find-box { width: 100% !important; } }
+.link { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: inherit; text-align: left; cursor: pointer; } .link:hover, .link:focus-visible { color: var(--accent); text-decoration: underline; }
+.paper-off { font-size: 0.9em; font-style: italic; }

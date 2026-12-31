@@ -15,6 +15,9 @@ import type {
 import { formatMoney, getBranchStock } from '../utils/format';
 import { useErp } from '../lib/erp';
 import { ConfirmDialog } from './ConfirmDialog';
+import { useList } from './Kit';
+import { FindBox, useFind } from './Find';
+import { siftItems } from '../lib/find';
 
 export const StockTakeView: React.FC = () => {
   const { store, s: settings, displayCurrency, notify: onNotify, can } = useErp();
@@ -38,20 +41,7 @@ export const StockTakeView: React.FC = () => {
   );
 
   const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return products
-      .filter((p) => {
-        if (category !== 'All' && p.category !== category) return false;
-        if (
-          q &&
-          !p.name.toLowerCase().includes(q) &&
-          !p.sku.toLowerCase().includes(q) &&
-          !(p.barcode || '').toLowerCase().includes(q)
-        ) {
-          return false;
-        }
-        return true;
-      })
+    return siftItems(products.filter((p) => category === 'All' || p.category === category), search)
       .map((p) => {
         const sysQty = getBranchStock(p, branch);
         const counted = counts[p.id];
@@ -63,6 +53,7 @@ export const StockTakeView: React.FC = () => {
       .filter((r) => (!variancesOnly ? true : r.hasCount && r.delta !== 0));
   }, [products, branch, category, search, counts, variancesOnly]);
 
+  const AF = useFind(stockAdjustments, { kind: 'adjustment', no: (a) => a.no, words: (a) => [a.sku, a.productName, a.reason, a.adjustedBy, a.branch], hint: 'Number, item or reason' }); const AL = useList(AF.rows, (a) => a.date, 15);
   const varianceEntries = useMemo(() => {
     return products
       .filter((p) => counts[p.id] !== undefined)
@@ -193,15 +184,7 @@ export const StockTakeView: React.FC = () => {
                 </option>
               ))}
             </select>
-            <div className="search-wrap" style={{ flex: 1, minWidth: 200 }}>
-              <Search size={14} />
-              <input
-                className="input"
-                placeholder="Search SKU, barcode, or material..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
+            <FindBox q={search} set={setSearch} hint="Name, number or barcode" width={280} />
             <select
               className="select"
               style={{ width: 185 }}
@@ -238,6 +221,7 @@ export const StockTakeView: React.FC = () => {
               </tr>
             </thead>
             <tbody>
+              {rows.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28 }}>{search.trim() ? <>No record found for “{search.trim()}” <button type="button" className="btn btn-sm" onClick={() => { setSearch(''); setCategory('All'); setVariancesOnly(false); }}>Clear search and filters</button></> : 'Nothing here'}</td></tr>}
               {rows.map(({ product: p, sysQty, counted, hasCount, delta, valueImpact }) => (
                 <tr
                   key={p.id}
@@ -363,15 +347,16 @@ export const StockTakeView: React.FC = () => {
       {stockAdjustments.length > 0 && (
         <div className="panel">
           <div className="panel-header">
-            <h3 style={{ margin: 0 }}>Recent Stock Adjustments ({stockAdjustments.length})</h3>
+            <h3 style={{ margin: 0 }}>Stock Adjustments ({stockAdjustments.length})</h3>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{AF.box}{AL.dates}</div>
           </div>
-          <div className="table-wrap">
+          {AF.none(AL.kept.length, null, AL.any) || <div className="table-wrap">
             <table className="erp-table">
               <thead>
                 <tr>
-                  <th>Date</th>
+                  <th>No.</th>
                   <th>Branch</th>
-                  <th>SKU / Material</th>
+                  <th>Item</th>
                   <th className="num">Prev → Counted</th>
                   <th className="num">Delta</th>
                   <th className="num">Value Impact</th>
@@ -379,9 +364,9 @@ export const StockTakeView: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {stockAdjustments.slice(0, 15).map((a) => (
+                {AL.rows.map((a) => (
                   <tr key={a.id}>
-                    <td className="mono">{a.date}</td>
+                    <td className="mono">{a.no}<div style={{ fontSize: 11 }}>{a.date}</div></td>
                     <td>{a.branch}</td>
                     <td>{a.sku} · {a.productName}</td>
                     <td className="num mono">{a.previousQty} → {a.countedQty}</td>
@@ -394,7 +379,7 @@ export const StockTakeView: React.FC = () => {
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}{AL.pages}
         </div>
       )}
 

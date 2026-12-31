@@ -19,10 +19,14 @@ import {
   amountIn,
   currencyName,
   getFreeStock,
+  discountRows,
   shopPrice,
 } from '../utils/format';
 import { useErp } from '../lib/erp';
 import { useList } from './Kit';
+import { useFind } from './Find';
+import { CustomerPick } from './Pick';
+import { siftItems, theItem } from '../lib/find';
 import { NewLayby } from '../screens/Yard';
 import { CustomItem, OpenTill, SaleReceipt, TillBar } from '../screens/Till';
 
@@ -59,8 +63,6 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   const [customOpen, setCustomOpen] = useState(false);
   const [refundBy, setRefundBy] = useState('Cash (USD)');
   const [changeBy, setChangeBy] = useState('Cash (USD)');
-  const [older, setOlder] = useState('');
-  const [found, setFound] = useState<Sale[] | null>(null);
   const [customerName, setCustomerName] = useState(kept.customerName || 'Walk-in Cash Customer');
   const [contractorId, setContractorId] = useState(kept.contractorId || '');
   const tier = contractors.find((c) => c.id === contractorId)?.priceTier;
@@ -127,17 +129,8 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   );
 
   const filteredProducts = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = rankedProducts.filter((p) => {
-      if (categoryFilter !== 'All' && p.category !== categoryFilter) return false;
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q) ||
-        (p.barcode || '').toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q)
-      );
-    });
+    const q = search.trim();
+    const list = siftItems(rankedProducts.filter((p) => categoryFilter === 'All' || p.category === categoryFilter), q);
     // Show only top 20 frequently used items by default; full search still finds any SKU/barcode
     if (!q && categoryFilter === 'All') {
       return list.slice(0, 20);
@@ -148,17 +141,8 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   const hiddenCount = Math.max(0, rankedProducts.length - 20);
 
   const drawerProducts = useMemo(() => {
-    const q = drawerSearch.trim().toLowerCase();
-    return rankedProducts.filter((p) => {
-      if (drawerCat !== 'All' && p.category !== drawerCat) return false;
-      if (!q) return !top20Ids.has(p.id) || rankedProducts.length <= 20;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q) ||
-        (p.barcode || '').toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q)
-      );
-    });
+    const q = drawerSearch.trim();
+    return siftItems(rankedProducts.filter((p) => (drawerCat === 'All' || p.category === drawerCat) && (q || !top20Ids.has(p.id) || rankedProducts.length <= 20)), q);
   }, [rankedProducts, drawerSearch, drawerCat, top20Ids]);
 
   const recalcLine = (item: SaleItem, qty: number, disc: number): SaleItem => ({
@@ -341,7 +325,6 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
       return;
     }
     const ok = await store.voidOrReturnSale(returnTarget, mode, returnReason, restockOnReturn, returnQtys, refundBy);
-    if (ok) setFound(null);
     if (ok) {
       setReturnTarget(null);
       setReturnReason('');
@@ -355,7 +338,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   };
 
   const [cartSeen, setCartSeen] = useState(false); React.useEffect(() => { const el = document.getElementById('till-cart'); if (!el) return; const o = new IntersectionObserver(([e]) => setCartSeen(e.intersectionRatio > 0.25), { threshold: [0, 0.25, 0.5] }); o.observe(el); return () => o.disconnect(); }, []);
-  const L = useList(found ?? sales, (s) => s.date); const shownSales = L.rows;
+  const F = useFind(sales, { kind: 'sale', no: (s) => s.invoiceNumber, words: (s) => [s.customerName, s.customerPhone, s.servedBy, ...s.items.flatMap((i) => [i.name, i.sku])], hint: 'Number, customer, phone or item' }); const L = useList(F.rows, (s) => s.date); const shownSales = L.rows;
   return (
     <div>
       {!receiptsOnly && <TillBar onOpen={() => setFloatOpen(true)} />}
@@ -368,13 +351,13 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
                 <Search size={15} />
                 <input
                   className="input"
-                  placeholder="Search cement, rebar, SKU, or scan barcode..."
+                  placeholder="Name, item number, or scan a barcode"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key !== 'Enter') return;
-                    const q = search.trim().toLowerCase(); const hit = products.find((p) => (p.barcode || '').toLowerCase() === q || p.sku.toLowerCase() === q) || (filteredProducts.length === 1 ? filteredProducts[0] : undefined);
-                    if (q && hit) { addToCart(hit); setSearch(''); } else if (q) onNotify('Nothing matches that code.');
+                    const q = search.trim(); const hit = theItem(products, q) || (filteredProducts.length === 1 ? filteredProducts[0] : undefined);
+                    if (q && hit) { addToCart(hit); setSearch(''); } else if (q) onNotify(filteredProducts.length ? `${filteredProducts.length} items match “${q}”. Pick one below.` : `No record found for “${q}”`);
                   }}
                 />
               </div>
@@ -548,19 +531,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
             <div className="form-grid" style={{ marginBottom: 14 }}>
               <div className="field">
                 <label>Contractor Account</label>
-                <select
-                  className="select"
-                  value={contractorId}
-                  onChange={(e) => {
-                    setContractorId(e.target.value);
-                    const c = contractors.find((x) => x.id === e.target.value);
-                    if (c) setCustomerName(c.companyName);
-                    else setCustomerName('Walk-in Cash Customer');
-                  }}
-                >
-                  <option value="">Walk-in / Cash Customer</option>
-                  {contractors.map((c) => <option key={c.id} value={c.id}>{c.companyName} ({money(c.currentBalance)})</option>)}
-                </select>
+                <CustomerPick balance value={contractorId} blank="Walk-in / Cash Customer" onPick={(c) => { setContractorId(c?.id || ''); setCustomerName(c?.companyName || 'Walk-in Cash Customer'); }} />
               </div>
               <div className="field">
                 <label>Payment Method</label>
@@ -687,6 +658,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
                 fontSize: 13.5,
               }}
             >
+              {discountRows(cart.map((x) => { const p = products.find((y) => y.id === x.productId); return { ...x, listPrice: p && !p.openPrice ? shopPrice(p, tier, x.qty) : undefined }; }), money).map(([k, v]) => <div key={k} style={{ display: 'flex', justifyContent: 'space-between' }}><span>{k}</span><span className="mono">{v}</span></div>)}
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span>Subtotal</span>
                 <span className="mono">{money(subtotal)}</span>
@@ -739,7 +711,8 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
             <p className="panel-subtitle">Print or send a receipt, make a delivery note, or take goods back</p>
           </div>
         </div>
-        <form style={{ display: 'flex', gap: 8, padding: '10px 16px' }} onSubmit={async (e) => { e.preventDefault(); if (older.trim().length < 2) { setFound(null); return; } const r = await store.ask('find', { kind: 'sale', text: older.trim() }); if (r) setFound(r as Sale[]); }}><input className="input" style={{ maxWidth: 280 }} placeholder="Receipt number, customer or phone" value={older} onChange={(e) => { setOlder(e.target.value); if (!e.target.value) setFound(null); }} /><button className="btn btn-sm">Find</button><span style={{ flex: 1 }} />{L.dates}</form>
+        <div style={{ display: 'flex', gap: 8, padding: '10px 16px', flexWrap: 'wrap' }}>{F.box}{L.dates}</div>
+        {F.none(L.kept.length, null, L.any)}
         <div className="table-wrap">
           <table className="erp-table">
             <thead>
@@ -1140,7 +1113,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
                 <Search size={14} />
                 <input
                   className="input"
-                  placeholder="Search all products, SKU, or barcode..."
+                  placeholder="Name, item number or barcode"
                   value={drawerSearch}
                   onChange={(e) => setDrawerSearch(e.target.value)}
                 />

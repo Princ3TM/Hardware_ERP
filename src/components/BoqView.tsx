@@ -30,7 +30,9 @@ import {
   getTotalStock,
 } from '../utils/format';
 import { useErp } from '../lib/erp';
-import { Paper, PaperTotals } from './Kit';
+import { Paper, PaperTotals, useList } from './Kit';
+import { useFind } from './Find';
+import { CustomerPick } from './Pick';
 
 const STANDARD_SECTIONS = [
   'Preliminaries & Site Setup',
@@ -45,7 +47,8 @@ const STANDARD_SECTIONS = [
 
 export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> = ({ onSendToPos }) => {
   const { store, s: settings, displayCurrency, notify: onNotify, can, go } = useErp();
-  const { boqs, contractors } = store;
+  const { boqs } = store;
+  const F = useFind(boqs, { no: (b) => b.boqNumber, words: (b) => [b.projectTitle, b.clientName, b.siteLocation], hint: 'Number, project or customer' }); const L = useList(F.rows, (b) => b.updatedAt);
   const products = store.products;
   const onSaveBoq = store.saveBoq;
   const onDeleteBoq = async (id: string) => ((await askFirst('Remove this bill of quantities?')) ? store.deleteBoq(id) : false);
@@ -312,8 +315,7 @@ export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> =
                 <input
                   className="input mono"
                   value={boqNumber}
-                  onChange={(e) => setBoqNumber(e.target.value)}
-                  required
+                  readOnly
                 />
               </div>
               <div className="field" style={{ gridColumn: 'span 2' }}>
@@ -328,25 +330,7 @@ export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> =
               </div>
               <div className="field">
                 <label>Link Contractor (Optional)</label>
-                <select
-                  className="select"
-                  value={contractorId}
-                  onChange={(e) => {
-                    setContractorId(e.target.value);
-                    const c = contractors.find((x) => x.id === e.target.value);
-                    if (c) {
-                      setClientName(c.companyName);
-                      if (!siteLocation) setSiteLocation(c.activeSite);
-                    }
-                  }}
-                >
-                  <option value="">-- Walk-in / Custom Client --</option>
-                  {contractors.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.companyName}
-                    </option>
-                  ))}
-                </select>
+                <CustomerPick value={contractorId} blank="Not on the customer list" onPick={(c) => { setContractorId(c?.id || ''); if (c) { setClientName(c.companyName); if (!siteLocation) setSiteLocation(c.activeSite); } }} />
               </div>
               <div className="field">
                 <label>Client / Contractor Name</label>
@@ -695,9 +679,9 @@ export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> =
               Create structured construction estimates with work sections, wastage factors, stock verification, and 1-click POS / Quotation conversion
             </p>
           </div>
-          <button className="btn btn-primary" onClick={startNewBoq}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{F.box}{L.dates}<button className="btn btn-primary" onClick={startNewBoq}>
             <Plus size={15} /> Create New BOQ
-          </button>
+          </button></div>
         </div>
 
         <div className="table-wrap">
@@ -709,7 +693,7 @@ export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> =
                 <Plus size={15} /> Create BOQ
               </button>
             </div>
-          ) : (
+          ) : L.kept.length === 0 ? F.none(0, <div className="empty-state"><h3>Nothing in these dates</h3></div>, L.any) : (
             <table className="erp-table">
               <thead>
                 <tr>
@@ -724,7 +708,7 @@ export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> =
                 </tr>
               </thead>
               <tbody>
-                {boqs.map((b) => (
+                {L.rows.map((b) => (
                   <tr key={b.id}>
                     <td className="mono" style={{ fontWeight: 600 }}>
                       {b.boqNumber}

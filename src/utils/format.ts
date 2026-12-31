@@ -132,6 +132,15 @@ export function normalizeWhatsAppPhone(phone?: string): string {
   return digits.startsWith('0') ? `263${digits.slice(1)}` : digits;
 }
 
+/** what was taken off one line: a percent, or a price lowered by hand, or both. A raised price is not a discount */
+export function lineOff(l: { qty: number; unitPrice: number; lineTotal: number; listPrice?: number; discountPct?: number }): { was: number; full: number; off: number; pct: number } {
+  const c = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100; const was = Math.max(l.unitPrice, l.listPrice || 0); const full = c(l.qty * was); const off = Math.max(0, c(full - l.lineTotal)); return { was, full, off, pct: full > 0 ? Math.round((off / full) * 1000) / 10 : 0 };
+}
+const offText = (l: Parameters<typeof lineOff>[0], money: (v: number) => string) => { const o = lineOff(l); return o.off > 0 ? ` (${o.pct}% off, saved ${money(o.off)})` : ''; };
+/** the two lines above the totals when anything was discounted */
+export function discountRows(items: Parameters<typeof lineOff>[0][], money: (v: number) => string): [string, string][] {
+  const all = items.map(lineOff); const off = Math.round(all.reduce((n, x) => n + x.off, 0) * 100) / 100; if (off <= 0) return []; const full = Math.round(all.reduce((n, x) => n + x.full, 0) * 100) / 100; return [['Before discount', money(full)], [`Discount (${Math.round((off / full) * 1000) / 10}%)`, `-${money(off)}`]];
+}
 export function buildSaleWhatsAppUrl(
   sale: Sale,
   settings: ShopSettings,
@@ -150,9 +159,10 @@ export function buildSaleWhatsAppUrl(
     `Customer: ${sale.customerName}`,
     '',
     ...sale.items.map(
-      (l) => `${l.qty} ${l.unit} × ${l.name} = ${money(l.lineTotal)}`
+      (l) => `${l.qty} ${l.unit} × ${l.name} = ${money(l.lineTotal)}${offText(l, money)}`
     ),
     '',
+    ...discountRows(sale.items, money).map(([k, v]) => `${k}: ${v}`),
     `Subtotal: ${money(sale.subtotal)}`,
     showVat ? `VAT (${sale.vatRate ?? settings.vatRate}%): ${money(sale.vatAmount)}` : '',
     `*TOTAL: ${money(sale.total)}*`,
@@ -184,9 +194,10 @@ export function buildDocWhatsAppUrl(
     '',
     ...doc.items.map((l) =>
       doc.docType === 'quotation'
-        ? `${l.qty} ${l.unit} × ${l.name} = ${money(l.lineTotal)}`
+        ? `${l.qty} ${l.unit} × ${l.name} = ${money(l.lineTotal)}${offText(l, money)}`
         : `${l.qty} ${l.unit} × ${l.name}`
     ),
+    ...(doc.docType === 'quotation' ? discountRows(doc.items, money).map(([k, v], i) => `${i ? '' : '\n'}${k}: ${v}`) : []),
     doc.docType === 'quotation' ? `\n*TOTAL: ${money(doc.total)}*` : '',
     ...(doc.docType === 'quotation' ? bankLines(settings, 'quote').map((b) => `Bank: ${b}`) : []),
   ].filter(Boolean);

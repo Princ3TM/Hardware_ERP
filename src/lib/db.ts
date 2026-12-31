@@ -114,6 +114,8 @@ export async function keepFile(org: string, forId: string, file: File) {
   else { const { error } = await supabase().storage.from('proofs').upload(path, blob, { contentType: blob.type }); if (error) throw new Error('The file could not be sent. Try again'); }
   await call('file', { org, forId, path, name: file.name, mime: blob.type, size: blob.size });
 }
+/** the record is already gone, so the server lets the file itself be removed */
+export async function dropFile(path: string) { if (PRACTICE) return practice!.dropFile(path); const { error } = await supabase().storage.from('proofs').remove([path]); if (error) throw new Error('The file could not be removed'); }
 export async function openFile(path: string): Promise<string> {
   if (PRACTICE) return practice!.fileUrl(path);
   const { data, error } = await supabase().storage.from('proofs').createSignedUrl(path, 300); if (error || !data) throw new Error('The file could not be opened'); return data.signedUrl;

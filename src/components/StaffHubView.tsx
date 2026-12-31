@@ -15,7 +15,9 @@ import type {
 } from '../types';
 import { formatMoney } from '../utils/format';
 import { useErp } from '../lib/erp';
-import { MethodPick } from './Kit';
+import { Empty, MethodPick, useList } from './Kit';
+import { useFind } from './Find';
+import { StaffPick } from './Pick';
 
 export const StaffHubView: React.FC<{ mode: 'daily_register' | 'advances_loans' }> = ({ mode }) => {
   const { store, s: settings, displayCurrency, notify: onNotify, can } = useErp();
@@ -31,7 +33,7 @@ export const StaffHubView: React.FC<{ mode: 'daily_register' | 'advances_loans' 
 
   // Advances modal
   const [advModal, setAdvModal] = useState(false);
-  const [advEmpId, setAdvEmpId] = useState(employees[0]?.id || '');
+  const [advEmpId, setAdvEmpId] = useState('');
   const [advKind, setAdvKind] = useState<StaffAdvance['kind']>('Salary Advance');
   const [advAmount, setAdvAmount] = useState(100);
   const [advMonthly, setAdvMonthly] = useState(50);
@@ -48,6 +50,9 @@ export const StaffHubView: React.FC<{ mode: 'daily_register' | 'advances_loans' 
     [employees]
   );
 
+  const RF = useFind(activeEmployees, { no: (e) => e.employeeCode, words: (e) => [e.fullName, e.position, e.branch, e.phone, attendance.find((r) => r.employeeId === e.id && r.date === selectedDate)?.no], hint: 'Number or name' });
+  const AF = useFind(staffAdvances, { no: (a) => a.advanceNumber, words: (a) => [a.employeeName, a.kind, a.reason, employees.find((e) => e.id === a.employeeId)?.employeeCode], hint: 'Number or name' });
+  const AL = useList(AF.rows, (a) => a.date);
   const dateMap = useMemo(() => {
     const map = new Map<string, AttendanceRecord>();
     for (const r of attendance) {
@@ -137,6 +142,7 @@ export const StaffHubView: React.FC<{ mode: 'daily_register' | 'advances_loans' 
     });
     if (ok) {
       setAdvModal(false);
+      setAdvEmpId('');
       setAdvReason('');
       onNotify(`Issued ${advKind} of ${money(advAmount)} to ${emp.fullName}.`);
     }
@@ -180,7 +186,8 @@ export const StaffHubView: React.FC<{ mode: 'daily_register' | 'advances_loans' 
               <CalendarCheck size={18} color="#d45d1e" />
               <h3 style={{ margin: 0 }}>Daily Register — Who Came In</h3>
             </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              {RF.box}
               <input
                 type="date"
                 className="input"
@@ -212,7 +219,7 @@ export const StaffHubView: React.FC<{ mode: 'daily_register' | 'advances_loans' 
                 </tr>
               </thead>
               <tbody>
-                {activeEmployees.map((emp) => {
+                {RF.rows.map((emp) => {
                   const rec = dateMap.get(emp.id);
                   return (
                     <tr key={emp.id}>
@@ -226,7 +233,7 @@ export const StaffHubView: React.FC<{ mode: 'daily_register' | 'advances_loans' 
                         </div>
                       </td>
                       <td>{emp.branch}</td>
-                      <td className="mono">{rec?.clockIn || '—'}</td>
+                      <td className="mono">{rec?.clockIn || '—'}{rec?.no && <div style={{ fontSize: 11 }}>{rec.no}</div>}</td>
                       <td>
                         {rec ? (
                           <span
@@ -266,6 +273,7 @@ export const StaffHubView: React.FC<{ mode: 'daily_register' | 'advances_loans' 
                     </tr>
                   );
                 })}
+                {activeEmployees.length > 0 && RF.rows.length === 0 && <tr><td colSpan={6}>{RF.none(0, null)}</td></tr>}
                 {activeEmployees.length === 0 && (
                   <tr>
                     <td colSpan={6} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
@@ -309,16 +317,13 @@ export const StaffHubView: React.FC<{ mode: 'daily_register' | 'advances_loans' 
             <PiggyBank size={18} color="#d45d1e" />
             <h3 style={{ margin: 0 }}>Staff Advances & Loans</h3>
           </div>
-          <button
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{AF.box}{AL.dates}<button
             type="button"
             className="btn btn-primary btn-sm"
-            onClick={() => {
-              if (!advEmpId && employees[0]) setAdvEmpId(employees[0].id);
-              setAdvModal(true);
-            }}
+            onClick={() => setAdvModal(true)}
           >
             <Plus size={14} /> Issue Advance / Loan
-          </button>
+          </button></div>
         </div>
         <div className="table-wrap">
           <table className="erp-table">
@@ -336,11 +341,11 @@ export const StaffHubView: React.FC<{ mode: 'daily_register' | 'advances_loans' 
               </tr>
             </thead>
             <tbody>
-              {staffAdvances.map((a) => (
+              {AL.rows.map((a) => (
                 <tr key={a.id}>
                   <td className="mono" style={{ fontWeight: 600 }}>{a.advanceNumber}</td>
                   <td className="mono">{a.date}</td>
-                  <td style={{ fontWeight: 600 }}>{a.employeeName}</td>
+                  <td style={{ fontWeight: 600 }}>{a.employeeName}<div className="mono" style={{ fontSize: 11, fontWeight: 400 }}>{employees.find((e) => e.id === a.employeeId)?.employeeCode}</div></td>
                   <td>
                     <span className="badge badge-neutral" style={{ marginRight: 6 }}>{a.kind}</span>
                     <span style={{ fontSize: 12.5 }}>{a.reason}</span>
@@ -373,6 +378,7 @@ export const StaffHubView: React.FC<{ mode: 'daily_register' | 'advances_loans' 
                   </td>
                 </tr>
               ))}
+              {staffAdvances.length > 0 && AL.kept.length === 0 && <tr><td colSpan={9}>{AF.none(0, <Empty title="Nothing in these dates" />, AL.any)}</td></tr>}
               {staffAdvances.length === 0 && (
                 <tr>
                   <td colSpan={9} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
@@ -397,11 +403,7 @@ export const StaffHubView: React.FC<{ mode: 'daily_register' | 'advances_loans' 
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div>
                   <label className="field-label">Staff Member</label>
-                  <select className="input" value={advEmpId} onChange={(e) => setAdvEmpId(e.target.value)} required>
-                    {employees.map((e) => (
-                      <option key={e.id} value={e.id}>{e.employeeCode} · {e.fullName}</option>
-                    ))}
-                  </select>
+                  <StaffPick required value={advEmpId} onPick={setAdvEmpId} />
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                   <div>

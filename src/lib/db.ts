@@ -123,3 +123,8 @@ export async function openFile(path: string): Promise<string> {
   if (PRACTICE) return practice!.fileUrl(path);
   const { data, error } = await supabase().storage.from('proofs').createSignedUrl(path, 300); if (error || !data) throw new Error('The file could not be opened'); return data.signedUrl;
 }
+/** opens a file in its own tab. The tab is made at once, while the press still counts, because phones block one that comes later */
+export async function viewFile(path: string) {
+  let w: Window | null = null; try { w = window.open('', '_blank'); if (w) w.opener = null; } catch { w = null; }
+  try { const u = await openFile(path); if (w) { w.location.href = u; return; } const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { w?.close(); throw e; }
+}

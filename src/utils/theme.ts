@@ -122,53 +122,6 @@ export function pickDominantColor(px: Uint8ClampedArray): string | null {
   );
 }
 
-/** Shrinks uploaded logo to compact PNG (< 80KB) and extracts its dominant brand colour */
-export async function processShopLogo(
-  file: File
-): Promise<{ logoDataUrl: string; extractedHex: string | null }> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('Please select a PNG or JPG image.');
-  }
-  const url = await new Promise<string>((ok, bad) => {
-    const r = new FileReader();
-    r.onload = () => ok(String(r.result));
-    r.onerror = () => bad(new Error('Could not read logo file.'));
-    r.readAsDataURL(file);
-  });
-  const img = await new Promise<HTMLImageElement>((ok, bad) => {
-    const i = new Image();
-    i.onload = () => ok(i);
-    i.onerror = () => bad(new Error('Could not decode logo image.'));
-    i.src = url;
-  });
-  const W = img.naturalWidth || 200;
-  const H = img.naturalHeight || 200;
-  let k = Math.min(1, 220 / Math.max(W, H));
-  const cv = document.createElement('canvas');
-  const ctx = cv.getContext('2d');
-  if (!ctx) throw new Error('Canvas unavailable.');
-  let logoDataUrl = '';
-  do {
-    cv.width = Math.max(1, Math.round(W * k));
-    cv.height = Math.max(1, Math.round(H * k));
-    ctx.clearRect(0, 0, cv.width, cv.height);
-    ctx.drawImage(img, 0, 0, cv.width, cv.height);
-    logoDataUrl = cv.toDataURL('image/png');
-    k *= 0.72;
-  } while (logoDataUrl.length > 95000 && k > 0.15);
-
-  const extractedHex = pickDominantColor(
-    ctx.getImageData(0, 0, cv.width, cv.height).data
-  );
-  return { logoDataUrl, extractedHex };
-}
-
-/** a square 64 px icon for the browser tab */
-export async function processFavicon(file: File): Promise<string> {
-  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('Use a PNG or JPG picture');
-  const bmp = await createImageBitmap(file); const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d')!; g.imageSmoothingQuality = 'high';
-  const k = Math.min(64 / bmp.width, 64 / bmp.height); g.drawImage(bmp, (64 - bmp.width * k) / 2, (64 - bmp.height * k) / 2, bmp.width * k, bmp.height * k); return cv.toDataURL('image/png');
-}
 /** the browser tab: the company's own name and icon */
 export function applyTab(name: string, icon?: string, page?: string) {
   document.title = [page, name || 'BuildForge'].filter(Boolean).join(' · ');

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Layers,
@@ -28,7 +28,7 @@ import { useFind } from './Find';
 import { CustomerPick } from './Pick';
 import { siftItems, theItem } from '../lib/find';
 import { NewLayby } from '../screens/Yard';
-import { CustomItem, OpenTill, SaleReceipt, TillBar } from '../screens/Till';
+import { CustomItem, OpenTill, SaleDone, SaleReceipt, TillBar } from '../screens/Till';
 import { RowTools, SaleEdit } from '../screens/Edits';
 import { askFirst } from '../lib/ask';
 
@@ -39,8 +39,10 @@ interface HeldCart {
   items: SaleItem[];
   total: number;
   heldAt: string;
+  quoteId?: string; later?: boolean; ownerPhone?: string; builderId?: string; paymentMethod?: PaymentMethod;
 }
 
+const SaveError: React.FC<{ why: string }> = ({ why }) => <div className="save-error" role="alert"><b>Not saved. Nothing was cleared.</b><span>{why}</span></div>;
 const cents = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 
 export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string; customerName: string; contractorId?: string; branch: string }; onClearInitialCart?: () => void; receiptsOnly?: boolean }> = ({ initialCart, quote, onClearInitialCart, receiptsOnly }) => {
@@ -73,7 +75,11 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   const [later, setLater] = useState(false); const [ownerPhone, setOwnerPhone] = useState(''); const [builderId, setBuilderId] = useState(''); const [laybyOpen, setLaybyOpen] = useState(false); const builders = store.builders.filter((b) => b.active !== false); const builder = builders.find((b) => b.id === builderId);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Cash (USD)');
   const [submitting, setSubmitting] = useState(false);
-  const [receiptSale, setReceiptSale] = useState<Sale | null>(null);
+  const [receiptSale, setReceiptSale] = useState<Sale | null>(null); const [printIt, setPrintIt] = useState(false);
+  const [done, setDone] = useState<Sale | null>(null); // the short message after a sale
+  const [saveError, setSaveError] = useState(''); // why the last try was not saved. Nothing on the till is cleared
+  const searchBox = useRef<HTMLInputElement>(null); const sending = useRef(false); const lastTry = useRef({ what: '', id: '' });
+  const toSearch = () => setTimeout(() => { const e = searchBox.current; if (!e) return; e.focus({ preventScroll: true }); const top = e.getBoundingClientRect().top; if (top < 90 || top > window.innerHeight - 80) e.scrollIntoView({ block: 'center' }); }, 60);
 
   // Split Payment & Exact Change Modal
   const [payModalOpen, setPayModalOpen] = useState(false);
@@ -221,6 +227,14 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
 
   const selectedContractor = contractors.find((c) => c.id === contractorId);
 
+  /** everything back to the start, ready for the next customer */
+  const resetTill = () => {
+    setCart([]); setQuoteId(undefined); setContractorId(''); setCustomerName('Walk-in Cash Customer'); setPaymentMethod('Cash (USD)'); setLater(false); setOwnerPhone(''); setBuilderId('');
+    setPayModalOpen(false); setSplitParts([]); setPayWay('Cash (USD)'); setPayAmt(''); setPayRef(''); setChangeBy('Cash (USD)'); setSaveError(''); setSearch(''); setCategoryFilter('All'); setCatalogDrawerOpen(false); setDrawerSearch(''); setDrawerCat('All'); lastTry.current = { what: '', id: '' }; toSearch();
+  };
+  React.useEffect(() => { if (!receiptsOnly && window.matchMedia('(pointer: fine)').matches) toSearch(); }, []); // eslint-disable-line
+  React.useEffect(() => { setSaveError(''); }, [rawCart, contractorId, paymentMethod, payModalOpen]); // it was about the sale as it stood then
+
   const handleHoldOrResume = () => {
     if (cart.length > 0) {
       setHeldCarts((prev) => [
@@ -235,31 +249,32 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
             hour: '2-digit',
             minute: '2-digit',
           }),
+          quoteId, later, ownerPhone, builderId, paymentMethod,
         },
       ]);
-      setCart([]);
-      setQuoteId(undefined);
-      setContractorId('');
-      setCustomerName('Walk-in Cash Customer');
+      resetTill();
       onNotify('Sale placed on hold. You can serve the next customer.');
     } else if (heldCarts.length > 0) {
       const [first, ...rest] = heldCarts;
       setCart(first.items);
       setCustomerName(first.customerName);
       setContractorId(first.contractorId);
+      setQuoteId(first.quoteId); setLater(!!first.later); setOwnerPhone(first.ownerPhone || ''); setBuilderId(first.builderId || ''); setPaymentMethod(first.paymentMethod || 'Cash (USD)');
       setHeldCarts(rest);
       onNotify(`Resumed held sale for ${first.customerName}.`);
     }
   };
 
   const executeFinalizeSale = async (parts: SplitPaymentLine[], onCredit: boolean) => {
-    if (cart.length === 0 || submitting) return;
+    if (cart.length === 0 || sending.current) return;
     if (onCredit && !selectedContractor) { onNotify('Choose the customer account first.'); return; }
-    setSubmitting(true);
+    sending.current = true; setSubmitting(true); setSaveError('');
     try {
-      const saved = await store.recordSale({ branch, customerName: selectedContractor?.companyName || customerName.trim() || 'Walk-in Cash Customer', customerPhone: selectedContractor?.phone, contractorId: selectedContractor?.id, quoteId, items: cart, payments: parts.map((p) => ({ ...p, rate: p.currency === 'USD' ? 1 : settings.rates[p.currency] })), change: { method: changeBy }, collectLater: later, ownerPhone, builderId, onCredit, subtotal, vatAmount, total });
-      if (saved) { setPayModalOpen(false); setSplitParts([]); setReceiptSale(saved); setCart([]); setQuoteId(undefined); setContractorId(''); setPaymentMethod('Cash (USD)'); setCustomerName('Walk-in Cash Customer'); setLater(false); setOwnerPhone(''); setBuilderId(''); if (!saved.waiting) onNotify(`${saved.invoiceNumber} saved.`); }
-    } finally { setSubmitting(false); }
+      const ask = { branch, customerName: selectedContractor?.companyName || customerName.trim() || 'Walk-in Cash Customer', customerPhone: selectedContractor?.phone, contractorId: selectedContractor?.id, quoteId, items: cart, payments: parts.map((p) => ({ ...p, rate: p.currency === 'USD' ? 1 : settings.rates[p.currency] })), change: { method: changeBy }, collectLater: later, ownerPhone, builderId, onCredit, subtotal, vatAmount, total };
+      const what = JSON.stringify(ask); if (lastTry.current.what !== what) lastTry.current = { what, id: crypto.randomUUID() }; // the same sale tried again keeps its key, so it can never be saved twice
+      const saved = await store.recordSale({ ...ask, clientId: lastTry.current.id, onFail: setSaveError });
+      if (saved) { setDone(saved); resetTill(); }
+    } finally { sending.current = false; setSubmitting(false); }
   };
 
   const curOf = (m: string) => methods.find((x) => x.name === m)?.currency || 'USD';
@@ -353,7 +368,9 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
               <div className="search-wrap">
                 <Search size={15} />
                 <input
+                  ref={searchBox}
                   className="input"
+                  aria-label="Find an item"
                   placeholder="Name, item number, or scan a barcode"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
@@ -522,7 +539,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
               {cart.length > 0 && (
                 <button
                   className="btn btn-sm btn-danger-ghost"
-                  onClick={() => { setCart([]); setQuoteId(undefined); }}
+                  onClick={resetTill}
                 >
                   Clear
                 </button>
@@ -688,6 +705,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
               {builders.length > 0 && <select className="select" aria-label="Builder" value={builderId} onChange={(e) => setBuilderId(e.target.value)}><option value="">No builder</option>{builders.map((b) => <option key={b.id} value={b.id}>Sent by {b.name}</option>)}</select>}
               {can('layby') && <button type="button" className="btn btn-sm" disabled={!store.online} onClick={() => setLaybyOpen(true)}>Lay-by: pay bit by bit</button>}
             </div>}
+            {saveError && !payModalOpen && <SaveError why={saveError} />}
             <button
               type="button"
               className="btn btn-primary"
@@ -697,7 +715,8 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
             >
               <CheckCircle2 size={16} />
               {submitting
-                ? 'Processing Invoice...'
+                ? 'Saving...'
+                : saveError && !payModalOpen ? 'Try Again'
                 : paymentMethod === 'Contractor Credit'
                   ? `Put on Account · ${money(total)}`
                   : `Take Payment · ${money(total)}`}
@@ -804,14 +823,14 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
         </div>{L.pages}
       </div>
 
-      {laybyOpen && <NewLayby items={cart} branch={branch} contractorId={contractorId || undefined} total={total} onClose={(l) => { setLaybyOpen(false); if (l) { setCart([]); setContractorId(''); onNotify(`${l.laybyNumber} opened. The goods are kept aside.`); go('laybys'); } }} />}
+      {laybyOpen && <NewLayby items={cart} branch={branch} contractorId={contractorId || undefined} total={total} onClose={(l) => { setLaybyOpen(false); if (l) { resetTill(); onNotify(`${l.laybyNumber} opened. The goods are kept aside.`); go('laybys'); } }} />}
       {/* Split Payment & Change Calculator Modal */}
       {payModalOpen && (
-        <div className="modal-backdrop" onClick={() => setPayModalOpen(false)}>
+        <div className="modal-backdrop" onClick={() => !submitting && setPayModalOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 style={{ margin: 0 }}>Take payment</h3>
-              <button className="btn btn-sm" onClick={() => setPayModalOpen(false)}>
+              <button className="btn btn-sm" disabled={submitting} onClick={() => setPayModalOpen(false)}>
                 Close
               </button>
             </div>
@@ -949,8 +968,9 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
               </button>
               {selectedContractor && can('sales.credit') && enteredUsd < remainingUsd && <button type="button" className="btn btn-sm" style={{ marginLeft: 6 }} disabled={submitting} onClick={() => confirmSplitPayment(true)}>Take this, rest on account</button>}
             </div>
+            {saveError && <div style={{ padding: '0 18px' }}><SaveError why={saveError} /></div>}
             <div className="modal-footer">
-              <button className="btn" onClick={() => setPayModalOpen(false)}>
+              <button className="btn" disabled={submitting} onClick={() => setPayModalOpen(false)}>
                 Cancel
               </button>
               <button
@@ -958,7 +978,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
                 disabled={submitting}
                 onClick={() => confirmSplitPayment()}
               >
-                {submitting ? 'Saving...' : 'Confirm Payment'}
+                {submitting ? 'Saving...' : saveError ? 'Try Again' : 'Confirm Payment'}
               </button>
             </div>
           </div>
@@ -1056,7 +1076,8 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
       )}
 
       {!receiptsOnly && cart.length > 0 && !payModalOpen && !cartSeen && <button type="button" className="till-jump no-print" onClick={() => document.getElementById('till-cart')?.scrollIntoView({ behavior: 'smooth' })}><span>Cart ({cart.length})</span><span className="mono">{money(total)}</span></button>}
-      {receiptSale && <SaleReceipt sale={receiptSale} onClose={() => setReceiptSale(null)} />}
+      {done && !receiptSale && <SaleDone key={done.id} sale={done} onPrint={() => { setPrintIt(true); setReceiptSale(done); setDone(null); }} onClose={() => { setDone(null); toSearch(); }} />}
+      {receiptSale && <SaleReceipt sale={receiptSale} printNow={printIt} onClose={() => { setReceiptSale(null); setPrintIt(false); if (!receiptsOnly) toSearch(); }} />}
       {floatOpen && <OpenTill branch={branch} onClose={() => setFloatOpen(false)} />}
       {customOpen && <CustomItem onClose={() => setCustomOpen(false)} onAdd={(x) => setCart((c) => [...c, x])} />}
 

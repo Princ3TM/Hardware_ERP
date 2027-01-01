@@ -1,6 +1,6 @@
 import { askFirst } from '../lib/ask';
-import React, { useEffect, useState } from 'react';
-import { Wallet } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Printer, Wallet, X } from 'lucide-react';
 import type { Sale, SaleItem, ShiftMoney, TillShift } from '../types';
 import { useErp } from '../lib/erp';
 import { amountIn, buildSaleWhatsAppUrl, currencyName, discountRows, lineOff } from '../utils/format';
@@ -10,9 +10,9 @@ import { leftToCollect } from './Yard';
 const label = (n: string) => (n === 'Cash (ZWG)' ? 'Cash (ZiG)' : n === 'Contractor Credit' ? 'On account' : n);
 
 /** one receipt for the till, the office and reprints */
-export const SaleReceipt: React.FC<{ sale: Sale; onClose: () => void }> = ({ sale, onClose }) => {
+export const SaleReceipt: React.FC<{ sale: Sale; onClose: () => void; printNow?: boolean }> = ({ sale, onClose, printNow }) => {
   const { store, s, money, displayCurrency } = useErp(); const vat = (sale.vatAmount || 0) > 0; const owed = sale.balanceDue || 0;
-  return <Paper receipt={sale.source !== 'invoice' && sale.source !== 'quote' && !owed} place={owed ? 'invoice' : 'receipt'} title={vat ? 'Tax invoice' : owed ? 'Invoice' : 'Receipt'} number={sale.invoiceNumber} onClose={onClose} whatsapp={buildSaleWhatsAppUrl(sale, s, displayCurrency)}
+  return <Paper printNow={printNow} receipt={sale.source !== 'invoice' && sale.source !== 'quote' && !owed} place={owed ? 'invoice' : 'receipt'} title={vat ? 'Tax invoice' : owed ? 'Invoice' : 'Receipt'} number={sale.invoiceNumber} onClose={onClose} whatsapp={buildSaleWhatsAppUrl(sale, s, displayCurrency)}
     meta={[['Date', sale.at || sale.date], ['Branch', sale.branch], ['Customer', sale.customerName], ['Customer No.', store.contractors.find((c) => c.id === sale.contractorId)?.no], ['Customer TIN', sale.customerTaxNumber], ['Served by', sale.servedBy], ['Due', owed ? sale.dueDate : undefined], ['Status', sale.waiting ? 'Waiting to send' : sale.status === 'Void' ? 'VOID' : sale.status === 'Returned' ? 'RETURNED' : undefined]]}>
     <table><thead><tr><th>Item</th><th className="num">Qty</th><th className="num">Price</th><th className="num">Total</th></tr></thead><tbody>{sale.items.map((it, i) => <tr key={i}><td>{it.name}{it.returnedQty ? ` (${it.returnedQty} returned)` : ''}<Off line={it} /></td><td className="num">{it.qty} {it.unit}</td><td className="num">{money(lineOff(it).was)}</td><td className="num">{money(it.lineTotal)}</td></tr>)}</tbody></table>
     <PaperTotals rows={[...discountRows(sale.items, money), ...(vat ? ([['Subtotal', money(sale.subtotal)], [`VAT ${sale.vatRate ?? s.vatRate}%`, money(sale.vatAmount)]] as [string, string][]) : []), ['Total', money(sale.total), true], ...((sale.splitPayments || []).map((p) => [`${label(p.method)}${p.currency !== 'USD' && p.rate ? ` @ ${p.rate}` : ''}`, amountIn(p.amount, p.currency)]) as [string, string][]), ...(sale.changeGivenUsd ? ([['Change', sale.change ? amountIn(sale.change.amount, sale.change.currency) : amountIn(sale.changeGivenUsd, 'USD')]] as [string, string][]) : []), ...(sale.returnedTotal ? ([['Given back', money(sale.returnedTotal)]] as [string, string][]) : []), ...(owed ? ([['Still to pay', money(owed), true]] as [string, string, boolean][]) : [])]} />
@@ -20,6 +20,13 @@ export const SaleReceipt: React.FC<{ sale: Sale; onClose: () => void }> = ({ sal
     {sale.collect === 'Waiting' && <p className="paper-note"><b>Paid. Still to be collected:</b> {sale.items.filter((i) => leftToCollect(i) > 0).map((i) => `${leftToCollect(i)} ${i.unit} ${i.name}`).join(', ')}. Bring this paper when you fetch them.</p>}
     {sale.waiting && <p className="paper-note">Made without internet. The final number comes when it is sent.</p>}
   </Paper>;
+};
+
+/** the short message after a sale. The till behind it is already clear for the next customer */
+export const SaleDone: React.FC<{ sale: Sale; onPrint: () => void; onClose: () => void }> = ({ sale, onPrint, onClose }) => {
+  const { s, money, displayCurrency } = useErp(); const change = sale.change ? amountIn(sale.change.amount, sale.change.currency) : sale.changeGivenUsd ? amountIn(sale.changeGivenUsd, 'USD') : ''; const owed = sale.balanceDue || 0; const close = useRef(onClose); close.current = onClose;
+  useEffect(() => { const t = setTimeout(() => close.current(), change ? 45000 : 12000); return () => clearTimeout(t); }, [sale.id, change]);
+  return <div className="sale-done no-print" role="status"><CheckCircle2 size={26} /><div className="sale-done-text"><b>{sale.waiting ? 'Sale kept on this device' : `${sale.invoiceNumber} saved`}</b><span>{sale.customerName} · {money(sale.total)}{owed ? ` · ${money(owed)} on account` : ''}{sale.waiting ? ' · it sends itself when the internet is back' : ''}</span></div>{change && <div className="sale-done-change"><span>Change to give</span><b className="mono">{change}</b></div>}<button type="button" className="btn btn-primary" onClick={onPrint}><Printer size={15} /> Print Receipt</button>{!sale.waiting && <a className="btn" href={buildSaleWhatsAppUrl(sale, s, displayCurrency)} target="_blank" rel="noopener noreferrer">WhatsApp</a>}<button type="button" className="btn btn-sm" aria-label="Close this message" onClick={onClose}><X size={14} /></button></div>;
 };
 
 export const TillBar: React.FC<{ onOpen: () => void }> = ({ onOpen }) => {

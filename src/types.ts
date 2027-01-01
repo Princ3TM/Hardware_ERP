@@ -685,6 +685,8 @@ export interface StaffAdvance {
 export type NavTab =
   | 'pos'
   | 'inventory'
+  | 'position'
+  | 'capital'
   | 'stock_take'
   | 'customers'
   | 'collections'

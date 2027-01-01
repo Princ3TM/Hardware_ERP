@@ -82,6 +82,7 @@ export const RIGHTS: { heading: string; items: Right[] }[] = [
     { key: "accounts.edit", label: "Edit the chart of accounts" },
     { key: "month.lock", label: "Lock a month", hint: "Only the owner can unlock" },
     { key: "audit.view", label: "See the activity log" },
+    { key: "capital.edit", label: "Record equipment, loans, owner's money and taxes", hint: "Only the owner can give this right. The Statement of Financial Position itself is for the owner alone" },
   ] },
   { heading: "System", items: [
     { key: "records.edit", label: "Edit or cancel finished records", hint: "Sales, purchases, expenses, payments, advances and payroll. Only the owner can give this right" },

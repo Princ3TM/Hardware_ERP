@@ -1,5 +1,5 @@
 import { askFirst } from '../lib/ask';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -32,6 +32,8 @@ import {
 import { useErp } from '../lib/erp';
 import { Paper, PaperTotals, useList } from './Kit';
 import { useFind } from './Find';
+import { sureToSave } from '../lib/changes';
+import { mayLeave, useDirty } from '../lib/unsaved';
 import { CustomerPick } from './Pick';
 
 const STANDARD_SECTIONS = [
@@ -51,7 +53,7 @@ export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> =
   const F = useFind(boqs, { no: (b) => b.boqNumber, words: (b) => [b.projectTitle, b.clientName, b.siteLocation], hint: 'Number, project or customer' }); const L = useList(F.rows, (b) => b.updatedAt);
   const products = store.products;
   const onSaveBoq = store.saveBoq;
-  const onDeleteBoq = async (id: string) => ((await askFirst('Remove this bill of quantities?')) ? store.deleteBoq(id) : false);
+  const onDeleteBoq = async (id: string) => { const b = boqs.find((x) => x.id === id); return b && (await askFirst(`${b.boqNumber}, ${b.projectTitle} for ${b.clientName}, will be gone for everybody. Quotations made from it stay. This cannot be undone.`, 'Delete Estimate', { title: `Delete ${b.boqNumber}?`, danger: true })) ? store.deleteBoq(id) : false; };
   const money = (v: number) =>
     formatMoney(v, displayCurrency, settings.exchangeRate);
 
@@ -70,6 +72,8 @@ export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> =
   const vatRate = settings.vatRate;
   const [sections, setSections] = useState<BoqSection[]>([]);
 
+  const now = JSON.stringify([projectTitle, clientName, contractorId, siteLocation, status, contingencyPct, sections]); const start = useRef(''); useEffect(() => { start.current = isBuilderOpen ? now : ''; }, [isBuilderOpen]); // eslint-disable-line
+  useDirty(isBuilderOpen && !!start.current && now !== start.current);
   const startNewBoq = () => {
     setEditingId(null);
     setBoqNumber('');
@@ -224,6 +228,13 @@ export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> =
       onNotify('Please enter both Project Title and Client / Contractor Name.');
       return;
     }
+    const old = boqs.find((b) => b.id === editingId);
+    if (old) {
+      const list = (l: BoqSection[]) => l.map((x) => `${x.title}: ${x.items.map((i) => `${i.quantity} ${i.unit} ${i.description} at ${money(i.unitRate)}`).join('; ')}`).join('\n');
+      const y = await sureToSave(old.boqNumber, [['projectTitle', 'Project'], ['clientName', 'Customer'], ['siteLocation', 'Site'], ['status', 'Status'], ['contingencyPct', 'Contingency %'], ['list', 'Items'], ['total', 'Total']], { ...old, list: list(old.sections), total: money(old.grandTotal) }, { projectTitle, clientName, siteLocation, status, contingencyPct, list: list(sections), total: money(totals.grandTotal) });
+      if (y === 'no') return;
+      if (y === 'same') { setIsBuilderOpen(false); return; }
+    }
     setSaving(true);
     try {
       const ok = await onSaveBoq(
@@ -293,7 +304,7 @@ export const BoqView: React.FC<{ onSendToPos: (b: BillOfQuantities) => void }> =
               <button
                 type="button"
                 className="btn"
-                onClick={() => setIsBuilderOpen(false)}
+                onClick={() => void mayLeave().then((y) => { if (y) setIsBuilderOpen(false); })}
               >
                 Back to BOQ List
               </button>

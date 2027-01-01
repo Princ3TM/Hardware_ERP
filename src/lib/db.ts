@@ -94,7 +94,7 @@ export async function backups(action: 'status' | 'test_mail' | 'run' | 'contents
 }
 
 // ---- photos and documents ----
-const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf', 'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx' };
 /** makes a photo small enough to send over a phone connection */
 async function shrink(file: File): Promise<Blob> {
   if (!file.type.startsWith('image/')) return file;
@@ -105,14 +105,17 @@ async function shrink(file: File): Promise<Blob> {
     return (await new Promise<Blob | null>((ok) => cv.toBlob(ok, 'image/jpeg', 0.78))) || file;
   } catch { return file; }
 }
-export async function keepFile(org: string, forId: string, file: File) {
+export async function keepFile(org: string, forId: string, file: File, more: Record<string, unknown> = {}) {
   if (!isOnline()) throw new NetError('Attach the file when the internet is back');
-  if (!EXT[file.type]) throw new Error('Use a photo (JPG, PNG) or a PDF');
+  if (!file.type && /\.docx?$/i.test(file.name)) file = new File([file], file.name, { type: /x$/i.test(file.name) ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/msword' }); // some phones do not say what a Word file is
+  if (!EXT[file.type]) throw new Error('Use a photo (JPG, PNG), a PDF or a Word file');
   const blob = await shrink(file); if (blob.size > 6 * 1024 * 1024) throw new Error('That file is bigger than 6 MB');
   const path = `${org}/${crypto.randomUUID()}.${EXT[blob.type] || 'jpg'}`;
   if (PRACTICE) await practice!.putFile(path, blob);
   else { const { error } = await supabase().storage.from('proofs').upload(path, blob, { contentType: blob.type }); if (error) throw new Error('The file could not be sent. Try again'); }
-  await call('file', { org, forId, path, name: file.name, mime: blob.type, size: blob.size });
+  const r = await call<{ id: string; oldPath?: string }>('file', { org, forId, path, name: file.name, mime: blob.type, size: blob.size, ...more });
+  if (r?.oldPath) await dropFile(r.oldPath).catch(() => undefined); // the one it replaces
+  return r;
 }
 /** the record is already gone, so the server lets the file itself be removed */
 export async function dropFile(path: string) { if (PRACTICE) return practice!.dropFile(path); const { error } = await supabase().storage.from('proofs').remove([path]); if (error) throw new Error('The file could not be removed'); }

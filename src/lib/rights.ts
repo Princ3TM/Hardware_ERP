@@ -9,7 +9,6 @@ export const RIGHTS: { heading: string; items: Right[] }[] = [
     { key: "sales.custom", label: "Sell something that is not in the stock list", hint: "Otherwise a manager's PIN is needed" },
     { key: "sales.over_limit", label: "Sell above a customer's credit limit", hint: "Otherwise a manager's PIN is needed" },
     { key: "sales.return", label: "Take goods back", hint: "Otherwise a manager's PIN is needed" },
-    { key: "sales.void", label: "Void a sale", hint: "Otherwise a manager's PIN is needed" },
     { key: "sales.view_all", label: "See everyone's sales", hint: "Otherwise only their own" },
     { key: "sales.backdate", label: "Date an invoice in the past" },
     { key: "sales.collect", label: "Hand over goods already paid for", hint: "Paid now, collected later" },
@@ -24,7 +23,6 @@ export const RIGHTS: { heading: string; items: Right[] }[] = [
     { key: "quotes.edit", label: "Make quotations" },
     { key: "delivery.edit", label: "Make delivery notes" },
     { key: "pay_in.add", label: "Record money received" },
-    { key: "pay_in.edit", label: "Correct money received", hint: "With a reason" },
     { key: "credit.customer", label: "Give customer credit notes" },
     { key: "recurring.edit", label: "Set up things that repeat" },
   ] },
@@ -46,15 +44,12 @@ export const RIGHTS: { heading: string; items: Right[] }[] = [
     { key: "po.receive", label: "Receive goods into stock" },
     { key: "bills.view", label: "See supplier bills" },
     { key: "bills.edit", label: "Enter supplier bills" },
-    { key: "bills.cancel", label: "Cancel supplier bills" },
     { key: "pay_out.add", label: "Pay suppliers" },
-    { key: "pay_out.edit", label: "Correct payments made", hint: "With a reason" },
     { key: "credit.supplier", label: "Record supplier credits" },
   ] },
   { heading: "Expenses", items: [
     { key: "expenses.view", label: "See expenses" },
     { key: "expenses.add", label: "Record expenses" },
-    { key: "expenses.cancel", label: "Cancel expenses" },
     { key: "files.add", label: "Attach photos and documents" },
   ] },
   { heading: "Estimating", items: [
@@ -74,11 +69,12 @@ export const RIGHTS: { heading: string; items: Right[] }[] = [
   ] },
   { heading: "Staff and pay", items: [
     { key: "staff.view", label: "See staff" },
-    { key: "staff.edit", label: "Add and edit staff", hint: "Includes their pay" },
+    { key: "staff.edit", label: "Add and edit staff", hint: "Not their pay, bank details or ID numbers" },
     { key: "staff.attendance", label: "Mark the daily register" },
     { key: "staff.advances", label: "Give advances and loans" },
     { key: "payroll.view", label: "See pay and payslips" },
     { key: "payroll.run", label: "Run payroll" },
+    { key: "staff.private", label: "See and change staff pay, bank details, ID numbers and documents", hint: "Only the owner can give this right" },
   ] },
   { heading: "Books and reports", items: [
     { key: "books.view", label: "See reports and the books" },
@@ -88,6 +84,7 @@ export const RIGHTS: { heading: string; items: Right[] }[] = [
     { key: "audit.view", label: "See the activity log" },
   ] },
   { heading: "System", items: [
+    { key: "records.edit", label: "Edit or cancel finished records", hint: "Sales, purchases, expenses, payments, advances and payroll. Only the owner can give this right" },
     { key: "settings.edit", label: "Change company settings", hint: "VAT, branches, tills, payroll rates" },
     { key: "branding.edit", label: "Change the logo, colours and bank details" },
     { key: "texts.edit", label: "Change words and menu names" },

@@ -1,4 +1,5 @@
 import { askFirst } from '../lib/ask';
+import { LEAVE } from '../lib/unsaved';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Camera as CameraIcon, FileText, Paperclip, Printer, X } from 'lucide-react';
@@ -7,17 +8,18 @@ import { useErp } from '../lib/erp';
 import type { BankPlace, KeptFile } from '../types';
 import { bankLines, lineOff } from '../utils/format';
 
-export const Modal: React.FC<{ title: React.ReactNode; onClose: () => void; wide?: boolean | number; children: React.ReactNode; footer?: React.ReactNode; onSubmit?: () => void }> = ({ title, onClose, wide, children, footer, onSubmit }) => {
-  const card = useRef<HTMLDivElement>(null); const shut = useRef(onClose); shut.current = onClose;
+export const Modal: React.FC<{ title: React.ReactNode; onClose: () => void; wide?: boolean | number; children: React.ReactNode; footer?: React.ReactNode; onSubmit?: () => void; own?: boolean }> = ({ title, onClose, wide, children, footer, onSubmit, own }) => {
+  const [typed, setTyped] = useState(false); const hold = !!onSubmit && !own && typed; const leave = useUnsaved(hold, onClose); // typed work is never lost by a slip. `own` is for windows that compare old and new themselves
+  const card = useRef<HTMLDivElement>(null); const shut = useRef(leave); shut.current = leave;
   useEffect(() => { const before = document.activeElement as HTMLElement | null; card.current?.querySelector<HTMLElement>('input:not([type=file]):not([type=checkbox]),select,textarea')?.focus(); const k = (e: KeyboardEvent) => { const open = document.querySelectorAll('.modal-backdrop'); if (e.key === 'Escape' && open[open.length - 1]?.contains(card.current)) shut.current(); }; document.addEventListener('keydown', k); return () => { document.removeEventListener('keydown', k); before?.focus?.(); }; }, []); // eslint-disable-line
   const Box = onSubmit ? 'form' : 'div';
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !onSubmit) onClose(); }}>
       <div className="modal-card" ref={card} role="dialog" aria-modal="true" style={{ maxWidth: typeof wide === 'number' ? wide : wide ? 860 : 520 }}>
-        <Box style={{ display: 'contents' }} onSubmit={onSubmit ? (e: React.FormEvent) => { e.preventDefault(); e.stopPropagation(); onSubmit(); } : undefined}>
-          <div className="modal-header"><h3 style={{ margin: 0, fontSize: 16 }}>{title}</h3><button type="button" className="btn btn-sm" onClick={onClose} aria-label="Close"><X size={14} /></button></div>
+        <Box style={{ display: 'contents' }} onSubmit={onSubmit ? (e: React.FormEvent) => { e.preventDefault(); e.stopPropagation(); onSubmit(); } : undefined} onChange={onSubmit && !own && !typed ? () => setTyped(true) : undefined}>
+          <div className="modal-header"><h3 style={{ margin: 0, fontSize: 16 }}>{title}</h3><button type="button" className="btn btn-sm" onClick={leave} aria-label="Close"><X size={14} /></button></div>
           <div className="modal-body">{children}</div>
-          {footer && <div className="modal-footer">{footer}</div>}
+          {footer && <div className="modal-footer" onClickCapture={hold ? (e) => { const b = (e.target as HTMLElement).closest('button'); if (b?.type === 'button' && b.className === 'btn' && !b.dataset.keep) { e.preventDefault(); e.stopPropagation(); leave(); } } : undefined}>{footer}</div>}
         </Box>
       </div>
     </div>, document.body);
@@ -45,7 +47,7 @@ export function useBusy() { const [busy, setBusy] = useState(false); const lock 
 /** keeps typed work from being lost: asks before closing, and before the page itself is left */
 export function useUnsaved(dirty: boolean, close: () => void) {
   useEffect(() => { if (!dirty) return; const f = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; }; window.addEventListener('beforeunload', f); return () => window.removeEventListener('beforeunload', f); }, [dirty]);
-  const asking = useRef(false); return () => { if (!dirty) { close(); return; } if (asking.current) return; asking.current = true; void askFirst('What you typed has not been saved.', 'Leave Without Saving', { title: 'Leave without saving?', no: 'Keep Editing' }).then((y) => { asking.current = false; if (y) close(); }); };
+  const asking = useRef(false); return () => { if (!dirty) { close(); return; } if (asking.current) return; asking.current = true; void askFirst(...LEAVE).then((y) => { asking.current = false; if (y) close(); }); };
 }
 
 /** asks for a reason before something is undone or changed */
@@ -62,19 +64,20 @@ export const MethodPick: React.FC<{ value: string; onChange: (v: string) => void
 };
 export const methodCurrency = (store: ReturnType<typeof useErp>['store'], m: string) => store.settings.methods.find((x) => x.name === m)?.currency || store.bankAccounts.find((a) => a.id === m || a.accountName === m)?.currency || 'USD';
 
+export const FILES = 'image/*,application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 /** photos and documents kept as proof on a record */
 export const Proofs: React.FC<{ forId: string }> = ({ forId }) => {
   const { store, can, notify } = useErp(); const mine = store.files.filter((f) => f.forId === forId); const [busy, run] = useBusy(); const box = useRef<HTMLInputElement>(null); const add = (f: File) => void run(async () => { try { await keepFile(store.activeOrgId, forId, f); await store.refresh(); notify('File attached.'); } catch (x) { notify((x as Error).message); } });
-  const open = async (f: KeptFile) => { try { const u = await openFile(f.path); const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; if (f.mime === 'application/pdf') a.download = f.name; a.click(); } catch (e) { notify((e as Error).message); } };
+  const open = async (f: KeptFile) => { try { const u = await openFile(f.path); const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; if (!f.mime.startsWith('image/')) a.download = f.name; a.click(); } catch (e) { notify((e as Error).message); } };
   return <span className="proofs">{mine.map((f) => <button key={f.id} type="button" className="btn btn-sm" title={`${f.by}, ${f.at}`} onClick={() => open(f)}><FileText size={12} /> {f.name.length > 18 ? f.name.slice(0, 16) + '…' : f.name}</button>)}
-    {can('files.add') && <><input ref={box} type="file" hidden accept="image/*,application/pdf" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) add(f); }} /><button type="button" className="btn btn-sm" disabled={busy} title="Attach a photo or document" onClick={() => box.current?.click()}><Paperclip size={12} /> {busy ? 'Sending…' : mine.length ? 'Add' : 'Attach'}</button><Camera disabled={busy} onShot={add} /></>}</span>;
+    {can('files.add') && <><input ref={box} type="file" hidden accept={FILES} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) add(f); }} /><button type="button" className="btn btn-sm" disabled={busy} title="Attach a photo or document" onClick={() => box.current?.click()}><Paperclip size={12} /> {busy ? 'Sending…' : mine.length ? 'Add' : 'Attach'}</button><Camera disabled={busy} onShot={add} /></>}</span>;
 };
 /** opens the camera on a phone. A laptop shows the usual file window */
 export const Camera: React.FC<{ onShot: (f: File) => void; disabled?: boolean; big?: boolean }> = ({ onShot, disabled, big }) => { const box = useRef<HTMLInputElement>(null); return <><input ref={box} type="file" hidden accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onShot(f); }} /><button type="button" className={`btn ${big ? '' : 'btn-sm'} touch-only`} disabled={disabled} onClick={(e) => { e.preventDefault(); box.current?.click(); }}><CameraIcon size={big ? 15 : 12} /> Take a photo</button></>; };
 /** choose files now, attach them once the record has been saved */
 export const FilePick: React.FC<{ files: File[]; set: (f: File[]) => void; label?: string }> = ({ files, set, label = 'Photo or document (optional)' }) => {
   const { can } = useErp(); if (!can('files.add')) return null;
-  return <Field label={label} hint="JPG, PNG or PDF, up to 6 MB each" full><input className="input" type="file" multiple accept="image/*,application/pdf" onChange={(e) => set([...(e.target.files || [])].slice(0, 5))} /><Camera onShot={(f) => set([...files, f].slice(0, 5))} />{files.length > 0 && <small className="field-hint">{files.map((f) => f.name).join(', ')}</small>}</Field>;
+  return <Field label={label} hint="JPG, PNG, PDF or Word, up to 6 MB each" full><input className="input" type="file" multiple accept={FILES} onChange={(e) => set([...(e.target.files || [])].slice(0, 5))} /><Camera onShot={(f) => set([...files, f].slice(0, 5))} />{files.length > 0 && <small className="field-hint">{files.map((f) => f.name).join(', ')}</small>}</Field>;
 };
 export async function attachAll(org: string, forId: string, files: File[], notify: (m: string) => void) { for (const f of files) try { await keepFile(org, forId, f); } catch (e) { notify(`Saved, but ${f.name} was not attached: ${(e as Error).message}`); } }
 

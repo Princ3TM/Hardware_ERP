@@ -468,7 +468,12 @@ export interface Employee {
   nssa?: number;
   zimdef?: number;
   active: boolean;
+  nationalId?: string; dob?: string; email?: string; address?: string; kinName?: string; kinRelation?: string; kinPhone?: string; department?: string; startDate?: string; contractType?: string; contractEnd?: string;
+  payMethod?: 'Bank' | 'Mobile money' | 'Cash'; bankName?: string; bankBranch?: string; accountName?: string; accountTail?: string; accountCurrency?: string; mobileTail?: string; nssaNumber?: string; taxNumber?: string;
+  leftOn?: string; leftReason?: string; payOwing?: number; leaves?: { leftOn?: string; leftReason?: string; backOn?: string }[]; custom?: Record<string, string | number | boolean>;
 }
+/** a box the owner has added to every staff profile */
+export interface StaffField { key: string; label: string; type: 'text' | 'number' | 'date' | 'dropdown' | 'yesno'; options?: string[]; section: string; required?: boolean; hidden?: boolean; private?: boolean }
 
 export interface PayRunLine {
   employeeId: string;
@@ -489,6 +494,8 @@ export interface PayRunLine {
   gross?: number;
   nssaEmployer?: number;
   otherDeductions?: number;
+  payBy?: string;
+  ownDeductions?: number;
 }
 
 export interface PayRun {
@@ -639,7 +646,7 @@ export interface ChartAccount {
 }
 
 /** a photo or document kept as proof */
-export interface KeptFile { id: string; no?: string; path: string; name: string; mime: string; size: number; forId: string; forKind: string; by: string; at: string }
+export interface KeptFile { id: string; no?: string; path: string; name: string; mime: string; size: number; forId: string; forKind: string; by: string; at: string; docType?: string; docName?: string; expires?: string }
 
 export interface CalcMaterial { name: string; unit: string; by: 'part' | 'unit' | 'per'; amount: number; packVolume?: number; of?: string; whole: boolean; productId?: string }
 export interface Calculator { id: string; no?: string; name: string; measure: 'volume' | 'area' | 'length' | 'count'; note: string; dryFactor: number; wastagePct: number; openings: boolean; active: boolean; materials: CalcMaterial[] }
@@ -670,7 +677,9 @@ export interface StaffAdvance {
   balanceRemaining: number;
   paidFrom: string;
   reason: string;
-  status: 'Open' | 'Repaid';
+  status: 'Open' | 'Repaid' | 'Cancelled';
+  cancelReason?: string;
+  repayments?: { id: string; date: string; method: string; amount: number; by: string; cancelled?: string }[];
 }
 
 export type NavTab =

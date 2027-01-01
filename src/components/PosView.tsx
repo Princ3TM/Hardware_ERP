@@ -29,6 +29,8 @@ import { CustomerPick } from './Pick';
 import { siftItems, theItem } from '../lib/find';
 import { NewLayby } from '../screens/Yard';
 import { CustomItem, OpenTill, SaleReceipt, TillBar } from '../screens/Till';
+import { RowTools, SaleEdit } from '../screens/Edits';
+import { askFirst } from '../lib/ask';
 
 interface HeldCart {
   id: string;
@@ -81,7 +83,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   const [payRef, setPayRef] = useState('');
 
   // Returns & Voids Modal
-  const [returnTarget, setReturnTarget] = useState<Sale | null>(null);
+  const [returnTarget, setReturnTarget] = useState<Sale | null>(null); const [editSale, setEditSale] = useState<Sale | null>(null);
   const [returnQtys, setReturnQtys] = useState<Record<string, number>>({});
   const [returnReason, setReturnReason] = useState('');
   const [restockOnReturn, setRestockOnReturn] = useState(true);
@@ -321,9 +323,10 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   const handleProcessReturnOrVoid = async (mode: 'return' | 'void') => {
     if (!returnTarget) return;
     if (!returnReason.trim()) {
-      onNotify('Write the reason for this return or void.');
+      onNotify('Write the reason first.');
       return;
     }
+    if (mode === 'void' && !(await askFirst(`Everything on ${returnTarget.invoiceNumber}, ${money(returnTarget.total)} to ${returnTarget.customerName}, is undone: the sale leaves the books, the money is given back${restockOnReturn ? ' and the goods go back into stock' : ''}. The record stays, marked as cancelled. This cannot be undone.`, 'Cancel Sale', { title: `Cancel ${returnTarget.invoiceNumber}?`, danger: true, no: 'Go Back' }))) return;
     const ok = await store.voidOrReturnSale(returnTarget, mode, returnReason, restockOnReturn, returnQtys, refundBy);
     if (ok) {
       setReturnTarget(null);
@@ -331,7 +334,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
       setReturnQtys({});
       onNotify(
         mode === 'void'
-          ? `Voided ${returnTarget.invoiceNumber} and reversed stock.`
+          ? `${returnTarget.invoiceNumber} cancelled.`
           : `Saved return on ${returnTarget.invoiceNumber}.`
       );
     }
@@ -788,9 +791,10 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
                               setRestockOnReturn(true);
                             }}
                           >
-                            <RotateCcw size={13} /> Return/Void
+                            <RotateCcw size={13} /> Return or Cancel
                           </button>
                         )}
+                        {!s.waiting && receiptsOnly && <RowTools id={s.id} no={s.invoiceNumber} onEdit={can('records.edit') && !['Void', 'Returned'].includes(s.status) ? () => setEditSale(s) : undefined} />}
                       </div>
                     </td>
                   </tr>
@@ -962,12 +966,13 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
       )}
 
       {/* Returns & Voids Modal */}
+      {editSale && <SaleEdit sale={editSale} onClose={() => setEditSale(null)} />}
       {returnTarget && (
         <div className="modal-backdrop" onClick={() => setReturnTarget(null)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 style={{ margin: 0 }}>
-                Return Items or Void — {returnTarget.invoiceNumber}
+                Take goods back or cancel {returnTarget.invoiceNumber}
               </h3>
               <button className="btn btn-sm" onClick={() => setReturnTarget(null)}>
                 Close
@@ -1037,13 +1042,13 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
                 className="btn btn-danger-ghost"
                 onClick={() => handleProcessReturnOrVoid('void')}
               >
-                Void Entire Sale
+                Cancel Whole Sale
               </button>
               <button
                 className="btn btn-primary"
                 onClick={() => handleProcessReturnOrVoid('return')}
               >
-                Save Partial Return
+                Save Return
               </button>
             </div>
           </div>

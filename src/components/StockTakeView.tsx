@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useDirty } from '../lib/unsaved';
 import {
   CheckCircle2,
   ClipboardCheck,
@@ -31,7 +32,7 @@ export const StockTakeView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [variancesOnly, setVariancesOnly] = useState(false);
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [reasons, setReasons] = useState<Record<string, string>>({}); useDirty(Object.keys(counts).length > 0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [posting, setPosting] = useState(false);
 

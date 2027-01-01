@@ -1,3 +1,4 @@
+import { mayLeave } from './lib/unsaved';
 import { askFirst } from './lib/ask';
 import { BackupWarning } from './components/BackupWarning';
 import React, { useEffect, useState } from 'react';
@@ -94,8 +95,8 @@ const PAGE_TITLES: Record<NavTab, string> = {
 
 /** what lets a person open each screen. One is enough */
 const NEED: Partial<Record<NavTab, string[]>> = {
-  pos: ['sales.till'], inventory: ['stock.view'], stock_take: ['stock.count'], customers: ['customers.view'], collections: ['sales.collect'], laybys: ['layby'], builders: ['customers.view'], prices: ['stock.view'], quotes: ['quotes.view'], invoices: ['sales.invoice', 'pay_in.add', 'sales.view_all'], sales_receipts: ['sales.till', 'sales.view_all'], recurring_invoices: ['recurring.edit'], payments_received: ['pay_in.add', 'pay_in.edit'], credit_notes: ['credit.customer'],
-  vendors: ['suppliers.view'], expenses: ['expenses.view', 'expenses.add'], recurring_expenses: ['recurring.edit'], purchase_orders: ['po.view'], po_upload: ['po.edit'], bills: ['bills.view'], recurring_bills: ['recurring.edit'], payments_made: ['pay_out.add', 'pay_out.edit'], vendor_credits: ['credit.supplier'],
+  pos: ['sales.till'], inventory: ['stock.view'], stock_take: ['stock.count'], customers: ['customers.view'], collections: ['sales.collect'], laybys: ['layby'], builders: ['customers.view'], prices: ['stock.view'], quotes: ['quotes.view'], invoices: ['sales.invoice', 'pay_in.add', 'sales.view_all'], sales_receipts: ['sales.till', 'sales.view_all'], recurring_invoices: ['recurring.edit'], payments_received: ['pay_in.add', 'records.edit'], credit_notes: ['credit.customer'],
+  vendors: ['suppliers.view'], expenses: ['expenses.view', 'expenses.add'], recurring_expenses: ['recurring.edit'], purchase_orders: ['po.view'], po_upload: ['po.edit'], bills: ['bills.view'], recurring_bills: ['recurring.edit'], payments_made: ['pay_out.add', 'records.edit'], vendor_credits: ['credit.supplier'],
   banking: ['bank.view'], cashups: ['sales.till', 'cash.all', 'cash.hq'], boq: ['boq.view'], calculator: ['calc.use', 'calc.setup'], rfq_matcher: ['quotes.edit', 'boq.edit'], staff: ['staff.view', 'staff.edit'], daily_register: ['staff.attendance'], advances_loans: ['staff.advances'], payroll: ['payroll.view', 'payroll.run'], books: ['books.view'], insights: ['books.view', 'sales.view_all'],
   active_modules: ['settings.edit'], customisation: ['branding.edit', 'settings.edit'], texts: ['texts.edit'], users_roles: ['users.edit', 'roles.edit'], audit_backup: ['audit.view'], migration: ['import'], settings: ['settings.edit', 'rates.edit', 'month.lock', 'branding.edit'],
 };
@@ -150,7 +151,7 @@ export const App: React.FC = () => {
   const { settings: s, can } = store;
 
   const may = (t: NavTab) => t === 'backups' ? store.currentRole === 'owner' : can(...(NEED[t] || [])) && (!MODULE[t] || s.activeModules?.[MODULE[t]!] !== false);
-  const selectTab = (id: NavTab) => { setActiveTab(id); setMobileMenuOpen(false); window.scrollTo(0, 0); };
+  const selectTab = async (id: NavTab) => { if (id !== activeTab && !(await mayLeave())) return; setActiveTab(id); setMobileMenuOpen(false); window.scrollTo(0, 0); };
   useEffect(() => { if (store.loaded) { applyBrandColor(s.brandColor || '#d45d1e'); applyUiCustomisation(s, loadDevicePrefs()); } }, [store.loaded, s.brandColor, s.erpConfig]); // eslint-disable-line
   useEffect(() => { applyTab(s.shopName, s.faviconDataUrl, store.stage === 'ready' ? PAGE_TITLES[activeTab] : undefined); }, [s.shopName, s.faviconDataUrl, activeTab, store.stage, s.texts]);
   useEffect(() => { if (store.loaded && !may(activeTab)) { const first = (['pos', 'insights', 'inventory', 'purchase_orders', 'invoices', 'books', 'cashups', 'boq', 'staff', 'settings'] as NavTab[]).find(may); if (first) setActiveTab(first); } }, [store.loaded, store.perms, store.activeOrgId]); // eslint-disable-line
@@ -158,15 +159,15 @@ export const App: React.FC = () => {
   if (store.stage !== 'ready') return <><Gate store={store} key={store.stage} />{toast && <div className="toast" role="status">{toast}</div>}</>;
 
   const lowStockCount = store.products.filter(isLow).length;
-  const toTill = (items: SaleItem[]) => { const m = new Map<string, SaleItem>(); for (const i of items) { const o = m.get(i.productId); m.set(i.productId, o ? { ...o, qty: o.qty + i.qty, lineTotal: Math.round((o.qty + i.qty) * o.unitPrice * 100) / 100 } : i); } setQuote(undefined); setCart([...m.values()]); selectTab('pos'); };
+  const toTill = (items: SaleItem[]) => { const m = new Map<string, SaleItem>(); for (const i of items) { const o = m.get(i.productId); m.set(i.productId, o ? { ...o, qty: o.qty + i.qty, lineTotal: Math.round((o.qty + i.qty) * o.unitPrice * 100) / 100 } : i); } setQuote(undefined); setCart([...m.values()]); void selectTab('pos'); };
   const handleSendBoqToPos = (boq: BillOfQuantities) => toTill(boq.sections.flatMap((sec) => sec.items.map((it) => { const p = store.products.find((x) => x.id === it.productId); const qty = Math.ceil(calcBoqItemEffectiveQty(it)); return { productId: p?.id || it.id, sku: p?.sku || 'BOQ-ITEM', name: p?.name || it.description, category: p?.category || 'Other', unit: it.unit, qty, discountPct: 0, unitPrice: it.unitRate, costPrice: 0, lineTotal: Math.round(qty * it.unitRate * 100) / 100, auto: !!p && it.unitRate === p.sellingPrice, kind: p?.kind || (p ? 'stock' : 'free') }; })));
-  const handleLoadQuoteToPos = (d: TradeDocument) => { setQuote({ id: d.id, customerName: d.customerName, contractorId: d.contractorId, branch: d.branch }); setCart(d.items.map((it) => ({ productId: it.productId || it.name, sku: it.sku || '', name: it.name, category: '', unit: it.unit, qty: it.qty, discountPct: it.discountPct || 0, unitPrice: it.unitPrice, costPrice: 0, lineTotal: it.lineTotal, kind: store.products.find((p) => p.id === it.productId)?.kind }))); selectTab('pos'); };
-  const menu = (items: { id: NavTab; label: string }[]) => items.filter((i) => may(i.id)).map((item) => <button key={item.id} type="button" className={`nav-subitem ${activeTab === item.id ? 'active-pill' : ''}`} onClick={() => selectTab(item.id)}><span>{item.label}</span></button>);
-  const main = (id: NavTab, icon: React.ReactNode, label: string, badge = 0) => may(id) && <button type="button" className={`nav-item ${activeTab === id ? 'active-pill' : ''}`} onClick={() => selectTab(id)}>{icon}<span>{label}</span>{badge > 0 && <span className="nav-badge">{badge}</span>}</button>;
+  const handleLoadQuoteToPos = (d: TradeDocument) => { setQuote({ id: d.id, customerName: d.customerName, contractorId: d.contractorId, branch: d.branch }); setCart(d.items.map((it) => ({ productId: it.productId || it.name, sku: it.sku || '', name: it.name, category: '', unit: it.unit, qty: it.qty, discountPct: it.discountPct || 0, unitPrice: it.unitPrice, costPrice: 0, lineTotal: it.lineTotal, kind: store.products.find((p) => p.id === it.productId)?.kind }))); void selectTab('pos'); };
+  const menu = (items: { id: NavTab; label: string }[]) => items.filter((i) => may(i.id)).map((item) => <button key={item.id} type="button" className={`nav-subitem ${activeTab === item.id ? 'active-pill' : ''}`} onClick={() => void selectTab(item.id)}><span>{item.label}</span></button>);
+  const main = (id: NavTab, icon: React.ReactNode, label: string, badge = 0) => may(id) && <button type="button" className={`nav-item ${activeTab === id ? 'active-pill' : ''}`} onClick={() => void selectTab(id)}>{icon}<span>{label}</span>{badge > 0 && <span className="nav-badge">{badge}</span>}</button>;
   const stuck = store.queued.filter((q) => q.problem);
 
   return (
-    <ErpContext.Provider value={{ store, displayCurrency, notify, go: selectTab }}>
+    <ErpContext.Provider value={{ store, displayCurrency, notify, go: (t) => void selectTab(t) }}>
     <div className="erp-shell">
       <aside className={`erp-sidebar ${mobileMenuOpen ? 'open' : ''}`}>
         <div className="brand-header">
@@ -193,7 +194,7 @@ export const App: React.FC = () => {
         <header className="erp-topbar">
           <div className="topbar-left"><button type="button" className="mobile-menu-btn" onClick={() => setMobileMenuOpen((v) => !v)} aria-label="Menu">{mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}</button><div className="page-title-block"><h1>{PAGE_TITLES[activeTab]}</h1></div></div>
           <div className="topbar-right">
-            {activeTab !== 'pos' && may('pos') && <button type="button" className="btn btn-primary btn-sm hide-phone" onClick={() => selectTab('pos')}><Plus size={13} /> Sale</button>}
+            {activeTab !== 'pos' && may('pos') && <button type="button" className="btn btn-primary btn-sm hide-phone" onClick={() => void selectTab('pos')}><Plus size={13} /> Sale</button>}
             <div className="currency-switch" title="Show money in">{s.currencies.filter((c) => c.active && (c.code === 'USD' || s.rates[c.code])).map((c) => <button key={c.code} type="button" aria-pressed={displayCurrency === c.code} className={`currency-btn ${displayCurrency === c.code ? 'active' : ''}`} onClick={() => setDisplayCurrency(c.code)}>{c.code === 'USD' ? 'US$' : c.name}</button>)}</div>
             {PRACTICE && <select className="select" aria-label="Practise as" style={{ width: 'auto' }} value={store.person?.id} onChange={(e) => { practiceTools().become(e.target.value); void store.signedIn(); }}>{practiceTools().PEOPLE.map((p) => <option key={p.id} value={p.id}>{p.name}, {p.role}</option>)}{!practiceTools().PEOPLE.some((p) => p.id === store.person?.id) && <option value={store.person?.id}>{store.userName}</option>}</select>}
             {store.loaded && <Bell />}
@@ -202,16 +203,16 @@ export const App: React.FC = () => {
           </div>
         </header>
 
-        {PRACTICE && <div className="preview-banner no-print"><span><b>Practice company.</b> Made-up people and figures, kept only in this browser. The rules are the real ones.</span><span style={{ display: 'flex', gap: 8 }}><button className="btn btn-sm" onClick={() => { pretendOffline(!isPretending()); }}>{store.online ? 'Pretend the internet is off' : 'Turn the internet back on'}</button><button className="btn btn-sm" onClick={() => void askFirst('Start the practice company again from the beginning?').then((y) => { if (y) void practiceTools().reset(); })}>Start again</button></span></div>}
+        {PRACTICE && <div className="preview-banner no-print"><span><b>Practice company.</b> Made-up people and figures, kept only in this browser. The rules are the real ones.</span><span style={{ display: 'flex', gap: 8 }}><button className="btn btn-sm" onClick={() => { pretendOffline(!isPretending()); }}>{store.online ? 'Pretend the internet is off' : 'Turn the internet back on'}</button><button className="btn btn-sm" onClick={() => void askFirst('Everything you tried in this practice copy is cleared.', 'Start Again', { title: 'Start the practice company again?', danger: true }).then((y) => { if (y) void practiceTools().reset(); })}>Start again</button></span></div>}
         {store.pendingInvites.map((i) => <div key={i.id} className="preview-banner no-print"><span>You are invited to join <b>{i.orgName}</b> as {i.role}.</span><button type="button" className="btn btn-sm btn-primary" onClick={() => void store.acceptInvitation(i)}>Join</button></div>)}
 
         <main className="erp-content">
           {store.syncError && <div className="alert-banner" role="alert"><span>{store.syncError}</span><button type="button" className="btn btn-sm" onClick={() => store.setSyncError(null)}>Close</button></div>}
           {!store.online && <div className="alert-banner" role="status"><span><WifiOff size={15} style={{ verticalAlign: -3 }} /> <b>No internet.</b> You can keep selling. Everything else waits until it is back.</span></div>}
-          {store.queued.length > 0 && <div className="alert-banner" role="status"><span><b>{store.queued.length}</b> waiting to send from this device.{stuck.length > 0 && <> {stuck.map((q) => <span key={q.id} style={{ display: 'block' }}>{q.show?.customerName || q.show?.shiftNumber || 'Till'}: {q.problem} <button className="btn btn-sm" onClick={() => void askFirst('Remove this for good? Only do this if it was entered another way.').then((y) => { if (y) void store.discardQueued(q.id); })}>Remove</button></span>)}</>}</span><button type="button" className="btn btn-sm" disabled={!store.online} onClick={() => void store.retryQueue()}>Send now</button></div>}
+          {store.queued.length > 0 && <div className="alert-banner" role="status"><span><b>{store.queued.length}</b> waiting to send from this device.{stuck.length > 0 && <> {stuck.map((q) => <span key={q.id} style={{ display: 'block' }}>{q.show?.customerName || q.show?.shiftNumber || 'Till'}: {q.problem} <button className="btn btn-sm" onClick={() => void askFirst('It has not reached the books. Only delete it if it was entered another way. This cannot be undone.', 'Delete Unsent Entry', { title: 'Delete this entry?', danger: true }).then((y) => { if (y) void store.discardQueued(q.id); })}>Remove</button></span>)}</>}</span><button type="button" className="btn btn-sm" disabled={!store.online} onClick={() => void store.retryQueue()}>Send now</button></div>}
           {activeTab !== 'pos' && activeTab !== 'backups' && store.loaded && <BackupWarning />}
-          {store.loaded && !s.exchangeRate && can('rates.edit') && <div className="alert-banner"><span>Set today's ZiG rate before taking ZiG.</span><button className="btn btn-sm" onClick={() => selectTab('settings')}>Open Settings</button></div>}
-          {store.loaded && store.products.length === 0 && can('import') && activeTab !== 'migration' && <div className="preview-banner"><span><b>Your company is ready.</b> Bring your items in from Zoho Books or Excel, or add them one by one.</span><button className="btn btn-sm btn-primary" onClick={() => selectTab('migration')}>Import data</button></div>}
+          {store.loaded && !s.exchangeRate && can('rates.edit') && <div className="alert-banner"><span>Set today's ZiG rate before taking ZiG.</span><button className="btn btn-sm" onClick={() => void selectTab('settings')}>Open Settings</button></div>}
+          {store.loaded && store.products.length === 0 && can('import') && activeTab !== 'migration' && <div className="preview-banner"><span><b>Your company is ready.</b> Bring your items in from Zoho Books or Excel, or add them one by one.</span><button className="btn btn-sm btn-primary" onClick={() => void selectTab('migration')}>Import data</button></div>}
 
           {!store.loaded ? <Empty title="Getting your company ready…" /> : !may(activeTab) ? <Empty title="This screen is not open to you">Ask the owner if you need it.</Empty> : <React.Suspense key={store.activeOrgId} fallback={<Empty title="Opening…" />}>
             {(activeTab === 'pos' || activeTab === 'sales_receipts') && <PosView key={activeTab} receiptsOnly={activeTab === 'sales_receipts'} initialCart={cart} quote={quote} onClearInitialCart={() => { setCart(undefined); setQuote(undefined); }} />}

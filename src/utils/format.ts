@@ -207,3 +207,10 @@ export function buildDocWhatsAppUrl(
 
 /** at or below the alert level the shop set. No level, no warning */
 export const isLow = (p: Product): boolean => (!p.kind || p.kind === 'stock') && p.reorderLevel > 0 && getTotalStock(p) <= p.reorderLevel;
+
+/** things counted one by one, as the database sees them. Anything else, such as metres or kilograms, can be sold in parts */
+export const splitsByUnit = (unit: string) => !/^(each|ea|piece|pieces|pc|pcs|unit|units|item|items|box|boxes|bag|bags|set|sets|pair|pairs|pack|packs|packet|packets|sheet|sheets|tin|tins|bucket|buckets|drum|drums|bottle|bottles|tube|tubes|carton|cartons|bundle|bundles|roll|rolls|length|lengths|pallet|pallets|brick|bricks|block|blocks)$/i.test((unit || 'each').trim());
+/** up to three decimals, which is the most a quantity keeps */
+export const r3 = (v: number) => Math.round((v + Number.EPSILON) * 1000) / 1000;
+/** why a quantity cannot be used for this item, or '' */
+export const wholeOnly = (p: { split?: boolean; kind?: string } | undefined, q: number) => (p && p.split === false && p.kind !== 'service' && Number.isFinite(q) && Math.abs(q % 1) > 1e-9 ? 'Sold whole. Enter a whole number' : '');

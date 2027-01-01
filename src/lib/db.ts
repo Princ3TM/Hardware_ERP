@@ -6,7 +6,8 @@ const env = import.meta.env;
 export const PRACTICE = !env.VITE_SUPABASE_URL;
 
 /** No internet, or the server is not answering. Nothing is wrong with what was typed. */
-export class NetError extends Error {}
+export class NetError extends Error { maybe = false; } // maybe: it was sent, and only the answer was lost, so it may have been saved
+const lost = (m: string) => Object.assign(new NetError(m), { maybe: true });
 export class SignedOut extends Error {}
 /** The rules said no. `code` tells the screen what to do next (approval, open a till, and so on). */
 export class RuleError extends Error {
@@ -36,14 +37,16 @@ export async function call<T = any>(fn: string, p: Record<string, unknown> = {})
   if (!isOnline()) throw new NetError('No internet');
   if (PRACTICE) return practice!.run(fn, p) as Promise<T>;
   let timer = 0;
-  const gone = new Promise<never>((_, bad) => { timer = window.setTimeout(() => bad(new NetError('The internet is too slow')), 20000); });
+  const gone = new Promise<never>((_, bad) => { timer = window.setTimeout(() => bad(lost('The internet is too slow')), 20000); });
   let r;
-  try { r = await Promise.race([supabase().rpc('bf', { fn, p }), gone]); } catch (e) { throw e instanceof NetError ? e : new NetError('No internet'); } finally { clearTimeout(timer); }
+  try { r = await Promise.race([supabase().rpc('bf', { fn, p }), gone]); } catch (e) { throw e instanceof NetError ? e : lost('The internet dropped'); } finally { clearTimeout(timer); }
   if (!r.error) return r.data as T;
   const c = r.error.code || '';
   if (c === '28000' || r.status === 401 || /^PGRST30/.test(c)) throw new SignedOut('Please sign in again');
-  if (c === 'P0001' || c === '42501' || /^(BF|2[23])/.test(c)) throw new RuleError(r.error.message, c, parse(r.error.details));
-  throw new NetError('The server did not answer');
+  if (c === 'P0001' || c === '42501' || /^BF/.test(c)) throw new RuleError(r.error.message, c, parse(r.error.details));
+  if (r.status === 429) throw new NetError('The server is busy. Wait a moment');
+  if (!r.status || r.status >= 500 || /^(08|53|57|PGRST0)|^(40001|40P01|55P03)$/.test(c)) throw lost(r.status ? 'The server did not answer' : 'The internet dropped');
+  throw new RuleError(`BuildForge could not finish this, so nothing was saved. Try again. If it happens again, send this code to support: ${c || r.status}`, 'BF900'); // never the database's own words
 }
 
 // ---- signing in ----

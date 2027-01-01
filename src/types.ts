@@ -20,6 +20,9 @@ export interface OrgMember {
   lastSeen?: string;
   tempUntil?: string;
 }
+export type DraftType = 'sale' | 'invoice' | 'quote' | 'po' | 'bill' | 'expense';
+/** something started and not finished. No number, no stock, no money */
+export interface Draft { id: string; type: DraftType; party?: string; note?: string; total?: number; lines?: number; branch?: string; by: string; byId?: string; at: string; changedBy?: string; form: Record<string, any> }
 export interface RoleDef { key: string; name: string; perms: string[]; maxDiscount: number; builtIn: boolean }
 export interface OrgInvite { id: string; orgId: string; orgName: string; role: string }
 export interface Currency { code: string; name: string; symbol: string; active: boolean }
@@ -110,6 +113,8 @@ export interface Product {
   bulkQty?: number;
   /** ZIMRA goods code */
   hsCode?: string;
+  /** true when it may be sold, counted and moved in parts, such as 1.5 metres */
+  split?: boolean;
   parts?: { productId: string; qty: number }[];
   /** paid for or on lay-by, still in the yard */
   held?: Record<string, number>;

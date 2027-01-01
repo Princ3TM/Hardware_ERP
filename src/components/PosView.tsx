@@ -3,8 +3,7 @@ import {
   CheckCircle2,
   Layers,
   Minus,
-  PauseCircle,
-  PlayCircle,
+  FilePen,
   Plus,
   Printer,
   RotateCcw,
@@ -14,14 +13,18 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import type { PaymentMethod, Product, Sale, SaleItem, SplitPaymentLine, TradeDocument } from '../types';
+import type { Draft, PaymentMethod, Product, Sale, SaleItem, SplitPaymentLine, TradeDocument } from '../types';
 import {
   amountIn,
   currencyName,
   getFreeStock,
   discountRows,
+  r3,
   shopPrice,
+  wholeOnly,
 } from '../utils/format';
+import { call, NetError } from '../lib/db';
+import { DraftsButton, linesOf } from '../screens/Drafts';
 import { useErp } from '../lib/erp';
 import { useList } from './Kit';
 import { useFind } from './Find';
@@ -57,12 +60,12 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   const [catalogDrawerOpen, setCatalogDrawerOpen] = useState(false);
   const [drawerSearch, setDrawerSearch] = useState('');
   const [drawerCat, setDrawerCat] = useState('All');
-  const cartKey = `bf-cart:${store.activeOrgId}:${store.my.id}`; const [kept] = useState<{ cart?: SaleItem[]; quoteId?: string; customerName?: string; contractorId?: string }>(() => { if (receiptsOnly || initialCart) return {}; try { return JSON.parse(localStorage.getItem(cartKey) || '{}'); } catch { return {}; } });
+  const cartKey = `bf-cart:${store.activeOrgId}:${store.my.id}`; const [kept] = useState<{ cart?: SaleItem[]; quoteId?: string; draftId?: string; customerName?: string; contractorId?: string }>(() => { if (receiptsOnly || initialCart) return {}; try { return JSON.parse(localStorage.getItem(cartKey) || '{}'); } catch { return {}; } });
   const [rawCart, setCart] = useState<SaleItem[]>(() => initialCart || kept.cart || []);
   const heldKey = `bf-held:${store.activeOrgId}:${store.my.id}`;
   const [heldCarts, setHeld] = useState<HeldCart[]>(() => { try { return JSON.parse(localStorage.getItem(heldKey) || '[]'); } catch { return []; } });
   const setHeldCarts = (f: HeldCart[] | ((p: HeldCart[]) => HeldCart[])) => setHeld((p) => { const n = typeof f === 'function' ? f(p) : f; try { localStorage.setItem(heldKey, JSON.stringify(n)); } catch { /* fine */ } return n; });
-  const [quoteId, setQuoteId] = useState<string | undefined>(kept.quoteId);
+  const [quoteId, setQuoteId] = useState<string | undefined>(kept.quoteId); const [draftId, setDraftId] = useState<string | undefined>(kept.draftId); const [keeping, setKeeping] = useState(false);
   const [floatOpen, setFloatOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const [refundBy, setRefundBy] = useState('Cash (USD)');
@@ -95,14 +98,14 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
   const [restockOnReturn, setRestockOnReturn] = useState(true);
 
   const maxDiscountPct = store.my.maxDiscount;
-  React.useEffect(() => { if (!receiptsOnly) try { localStorage.setItem(cartKey, JSON.stringify({ cart, quoteId, customerName, contractorId })); } catch { /* full or private */ } }, [cart, quoteId, customerName, contractorId]); // eslint-disable-line
+  React.useEffect(() => { if (!receiptsOnly) try { localStorage.setItem(cartKey, JSON.stringify({ cart, quoteId, draftId, customerName, contractorId })); } catch { /* full or private */ } }, [cart, quoteId, draftId, customerName, contractorId]); // eslint-disable-line
   const short = (x: SaleItem) => { const p = products.find((y) => y.id === x.productId); return p && (!p.kind || p.kind === 'stock' || p.kind === 'kit') && x.qty > getFreeStock(p, branch) ? getFreeStock(p, branch) : null; };
 
   React.useEffect(() => { if (myShift) setBranch(myShift.branch); }, [myShift?.id]); // eslint-disable-line
   React.useEffect(() => {
     if (initialCart && initialCart.length > 0) {
       setCart(initialCart);
-      setQuoteId(quote?.id);
+      setQuoteId(quote?.id); setDraftId(undefined);
       if (quote) { setCustomerName(quote.customerName); setContractorId(quote.contractorId || ''); if (!myShift) setBranch(quote.branch); }
       onClearInitialCart?.();
     }
@@ -229,48 +232,34 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
 
   /** everything back to the start, ready for the next customer */
   const resetTill = () => {
-    setCart([]); setQuoteId(undefined); setContractorId(''); setCustomerName('Walk-in Cash Customer'); setPaymentMethod('Cash (USD)'); setLater(false); setOwnerPhone(''); setBuilderId('');
+    setCart([]); setQuoteId(undefined); setDraftId(undefined); setContractorId(''); setCustomerName('Walk-in Cash Customer'); setPaymentMethod('Cash (USD)'); setLater(false); setOwnerPhone(''); setBuilderId('');
     setPayModalOpen(false); setSplitParts([]); setPayWay('Cash (USD)'); setPayAmt(''); setPayRef(''); setChangeBy('Cash (USD)'); setSaveError(''); setSearch(''); setCategoryFilter('All'); setCatalogDrawerOpen(false); setDrawerSearch(''); setDrawerCat('All'); lastTry.current = { what: '', id: '' }; toSearch();
   };
   React.useEffect(() => { if (!receiptsOnly && window.matchMedia('(pointer: fine)').matches) toSearch(); }, []); // eslint-disable-line
   React.useEffect(() => { setSaveError(''); }, [rawCart, contractorId, paymentMethod, payModalOpen]); // it was about the sale as it stood then
 
-  const handleHoldOrResume = () => {
-    if (cart.length > 0) {
-      setHeldCarts((prev) => [
-        ...prev,
-        {
-          id: `hold-${Date.now()}`,
-          customerName,
-          contractorId,
-          items: cart,
-          total,
-          heldAt: new Date().toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-          }),
-          quoteId, later, ownerPhone, builderId, paymentMethod,
-        },
-      ]);
-      resetTill();
-      onNotify('Sale placed on hold. You can serve the next customer.');
-    } else if (heldCarts.length > 0) {
-      const [first, ...rest] = heldCarts;
-      setCart(first.items);
-      setCustomerName(first.customerName);
-      setContractorId(first.contractorId);
-      setQuoteId(first.quoteId); setLater(!!first.later); setOwnerPhone(first.ownerPhone || ''); setBuilderId(first.builderId || ''); setPaymentMethod(first.paymentMethod || 'Cash (USD)');
-      setHeldCarts(rest);
-      onNotify(`Resumed held sale for ${first.customerName}.`);
-    }
+  /** the unfinished sale goes to the server as a draft, so it can be finished on any till. Without internet it waits on this device */
+  const saveDraft = async (then?: () => void) => {
+    if (cart.length === 0 || keeping) return; setKeeping(true); const at = new Date(); const party = selectedContractor?.companyName || (customerName.trim() === 'Walk-in Cash Customer' ? '' : customerName.trim());
+    const form = { cart, customerName, contractorId, quoteId, later, ownerPhone, builderId, paymentMethod, branch };
+    try { await call('draft', { org: store.activeOrgId, id: draftId, type: 'sale', party, note: party ? undefined : 'Walk-in customer', total, lines: cart.length, branch, form }); resetTill(); void store.refresh(); onNotify('Draft saved. You can serve the next customer.'); then?.(); } catch (e) {
+      if (!(e instanceof NetError)) { onNotify((e as Error).message); return; }
+      setHeldCarts((prev) => [...prev, { id: `hold-${Date.now()}`, customerName, contractorId, items: cart, total, heldAt: `${at.toISOString().slice(0, 10)} ${at.toTimeString().slice(0, 5)}`, quoteId, later, ownerPhone, builderId, paymentMethod }]); resetTill(); onNotify('No internet, so the draft is kept on this device.'); then?.();
+    } finally { setKeeping(false); }
   };
+  const here: Draft[] = heldCarts.map((h) => ({ id: h.id, type: 'sale', party: h.customerName, total: h.total, lines: h.items.length, by: store.my.name, at: h.heldAt, form: { cart: h.items, customerName: h.customerName, contractorId: h.contractorId, quoteId: h.quoteId, later: h.later, ownerPhone: h.ownerPhone, builderId: h.builderId, paymentMethod: h.paymentMethod } }));
+  const putBack = (d: Draft) => {
+    const f = d.form; const local = heldCarts.some((h) => h.id === d.id); setCart(linesOf<SaleItem>(f.cart, products, onNotify)); const known = contractors.some((c) => c.id === f.contractorId); setContractorId(known ? f.contractorId : ''); setCustomerName(f.customerName || 'Walk-in Cash Customer'); setQuoteId(f.quoteId || undefined); setLater(!!f.later); setOwnerPhone(f.ownerPhone || ''); setBuilderId(f.builderId || ''); setPaymentMethod(f.paymentMethod || 'Cash (USD)'); if (f.branch && !myShift && settings.branches.includes(f.branch)) setBranch(f.branch);
+    setDraftId(local ? undefined : d.id); if (local) setHeldCarts((l) => l.filter((h) => h.id !== d.id)); setSaveError(''); onNotify(`Draft opened${d.party ? ` for ${d.party}` : ''}. Check the prices, then take the payment.`);
+  };
+  const resume = (d: Draft) => { if (d.id === draftId) return; if (cart.length) void saveDraft(() => putBack(d)); else putBack(d); }; // what is on the till now is kept first
 
   const executeFinalizeSale = async (parts: SplitPaymentLine[], onCredit: boolean) => {
     if (cart.length === 0 || sending.current) return;
     if (onCredit && !selectedContractor) { onNotify('Choose the customer account first.'); return; }
     sending.current = true; setSubmitting(true); setSaveError('');
     try {
-      const ask = { branch, customerName: selectedContractor?.companyName || customerName.trim() || 'Walk-in Cash Customer', customerPhone: selectedContractor?.phone, contractorId: selectedContractor?.id, quoteId, items: cart, payments: parts.map((p) => ({ ...p, rate: p.currency === 'USD' ? 1 : settings.rates[p.currency] })), change: { method: changeBy }, collectLater: later, ownerPhone, builderId, onCredit, subtotal, vatAmount, total };
+      const ask = { branch, draftId, customerName: selectedContractor?.companyName || customerName.trim() || 'Walk-in Cash Customer', customerPhone: selectedContractor?.phone, contractorId: selectedContractor?.id, quoteId, items: cart, payments: parts.map((p) => ({ ...p, rate: p.currency === 'USD' ? 1 : settings.rates[p.currency] })), change: { method: changeBy }, collectLater: later, ownerPhone, builderId, onCredit, subtotal, vatAmount, total };
       const what = JSON.stringify(ask); if (lastTry.current.what !== what) lastTry.current = { what, id: crypto.randomUUID() }; // the same sale tried again keeps its key, so it can never be saved twice
       const saved = await store.recordSale({ ...ask, clientId: lastTry.current.id, onFail: setSaveError });
       if (saved) { setDone(saved); resetTill(); }
@@ -520,22 +509,8 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
               Counter Cart ({cart.length})
             </h2>
             <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={handleHoldOrResume}
-                disabled={cart.length === 0 && heldCarts.length === 0}
-              >
-                {cart.length === 0 && heldCarts.length > 0 ? (
-                  <>
-                    <PlayCircle size={13} /> Resume Held ({heldCarts.length})
-                  </>
-                ) : (
-                  <>
-                    <PauseCircle size={13} /> Hold
-                  </>
-                )}
-              </button>
+              <DraftsButton small type="sale" here={here} dropHere={(id) => setHeldCarts((l) => l.filter((h) => h.id !== id))} onResume={resume} />
+              {cart.length > 0 && <button type="button" className="btn btn-sm" disabled={keeping || submitting} title="Keep this sale and finish it later. It gets no number yet" onClick={() => void saveDraft()}><FilePen size={13} /> {keeping ? 'Saving…' : 'Save Draft'}</button>}
               {cart.length > 0 && (
                 <button
                   className="btn btn-sm btn-danger-ghost"
@@ -642,7 +617,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
                           style={{ width: 56, padding: '4px 6px' }}
                           defaultValue={item.qty}
                           key={item.qty}
-                          onBlur={(e) => { const v = Number(e.target.value); if (v !== item.qty) updateCartQty(item.productId, Math.round(v * 1000) / 1000); }}
+                          onBlur={(e) => { const v = r3(Number(e.target.value)); const p = products.find((y) => y.id === item.productId); const why = wholeOnly(p, v); if (why) { onNotify(`${item.name}: ${why.charAt(0).toLowerCase()}${why.slice(1)}. If you do sell part of one, tick “Can be sold in parts” on the item.`); e.target.value = String(item.qty); return; } if (v !== item.qty) updateCartQty(item.productId, v); }}
                           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                         />
                         <button

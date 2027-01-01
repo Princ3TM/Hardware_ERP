@@ -1330,3 +1330,6 @@ table.erp-table tbody tr:hover {
 /* long forms in parts, and the history of changes */
 .form-part { border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px 14px; margin: 0 0 14px; min-width: 0; } .form-part legend { font-weight: 700; font-size: 13.5px; padding: 0 6px; }
 .past { display: grid; gap: 16px; } .past-one > div:first-child { font-size: 13.5px; margin-bottom: 6px; } .field-row { display: flex; gap: 10px; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.page-tools { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
+.rep-total td { font-weight: 700; border-top: 1.5px solid var(--text-primary); } .rep-figures > div.big { border-color: var(--text-primary); }
+@media (max-width: 640px) { .rep-choose > * { flex: 1 1 calc(50% - 4px); min-width: 0; } .rep-part table { min-width: 540px; } }

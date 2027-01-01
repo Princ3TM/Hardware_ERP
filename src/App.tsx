@@ -20,6 +20,7 @@ import { MyLogin } from './screens/People';
 import { PointToEdit, Texts } from './screens/Texts';
 import { OpenTill } from './screens/Till';
 import { Bell } from './screens/Reports';
+import { DownloadButton, type Module } from './screens/Download';
 import { Collections, Laybys } from './screens/Yard';
 import type { BillOfQuantities, CurrencyCode, NavTab, SaleItem, TradeDocument } from './types';
 import { calcBoqItemEffectiveQty, formatShopRateSummary, isLow } from './utils/format';
@@ -102,6 +103,9 @@ const NEED: Partial<Record<NavTab, string[]>> = {
 };
 /** which module each screen belongs to, for switching modules off */
 const MODULE: Partial<Record<NavTab, string>> = { inventory: 'inventory', stock_take: 'inventory', prices: 'inventory', customers: 'sales', collections: 'sales', laybys: 'sales', builders: 'sales', quotes: 'sales', invoices: 'sales', sales_receipts: 'sales', recurring_invoices: 'sales', payments_received: 'sales', credit_notes: 'sales', vendors: 'purchases', expenses: 'purchases', recurring_expenses: 'purchases', purchase_orders: 'purchases', po_upload: 'purchases', bills: 'purchases', recurring_bills: 'purchases', payments_made: 'purchases', vendor_credits: 'purchases', boq: 'boq', calculator: 'boq', rfq_matcher: 'boq', banking: 'banking', staff: 'staff_payroll', daily_register: 'staff_payroll', advances_loans: 'staff_payroll', payroll: 'staff_payroll', books: 'accounting', insights: 'accounting' };
+
+/** the parts of the business that have a report to download */
+const REPORT_ON: Record<string, Module | undefined> = { sales: 'sales', purchases: 'purchases', staff_payroll: 'staff' };
 
 const SALES_MENU: { id: NavTab; label: string }[] = [
   { id: 'customers', label: 'Customers' },
@@ -214,6 +218,7 @@ export const App: React.FC = () => {
           {store.loaded && !s.exchangeRate && can('rates.edit') && <div className="alert-banner"><span>Set today's ZiG rate before taking ZiG.</span><button className="btn btn-sm" onClick={() => void selectTab('settings')}>Open Settings</button></div>}
           {store.loaded && store.products.length === 0 && can('import') && activeTab !== 'migration' && <div className="preview-banner"><span><b>Your company is ready.</b> Bring your items in from Zoho Books or Excel, or add them one by one.</span><button className="btn btn-sm btn-primary" onClick={() => void selectTab('migration')}>Import data</button></div>}
 
+          {store.loaded && may(activeTab) && REPORT_ON[MODULE[activeTab] || ''] && <div className="page-tools no-print"><DownloadButton key={activeTab} module={REPORT_ON[MODULE[activeTab]!]!} /></div>}
           {!store.loaded ? <Empty title="Getting your company ready…" /> : !may(activeTab) ? <Empty title="This screen is not open to you">Ask the owner if you need it.</Empty> : <React.Suspense key={store.activeOrgId} fallback={<Empty title="Opening…" />}>
             {(activeTab === 'pos' || activeTab === 'sales_receipts') && <PosView key={activeTab} receiptsOnly={activeTab === 'sales_receipts'} initialCart={cart} quote={quote} onClearInitialCart={() => { setCart(undefined); setQuote(undefined); }} />}
             {activeTab === 'inventory' && <InventoryView />}

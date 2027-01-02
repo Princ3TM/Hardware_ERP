@@ -27,7 +27,7 @@ import {
 import { call, NetError } from '../lib/db';
 import { DraftsButton, linesOf } from '../screens/Drafts';
 import { useErp } from '../lib/erp';
-import { useList } from './Kit';
+import { opens, useList } from './Kit';
 import { useFind } from './Find';
 import { CustomerPick } from './Pick';
 import { siftItems, theItem } from '../lib/find';
@@ -50,7 +50,7 @@ const SaveError: React.FC<{ why: string }> = ({ why }) => <div className="save-e
 const cents = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 
 export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string; customerName: string; contractorId?: string; branch: string }; onClearInitialCart?: () => void; receiptsOnly?: boolean }> = ({ initialCart, quote, onClearInitialCart, receiptsOnly }) => {
-  const { store, s: settings, can, money, notify: onNotify, displayCurrency, go } = useErp();
+  const { store, s: settings, can, money, notify: onNotify, displayCurrency, go, open } = useErp();
   const { products, sales, contractors, myShift } = store;
   const methods = settings.methods.filter((m) => m.active !== false && (m.currency === 'USD' || settings.rates[m.currency] > 0));
   const label = (n: string) => (n === 'Cash (ZWG)' ? 'Cash (ZiG)' : n);
@@ -729,9 +729,9 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
             <tbody>
               {shownSales
                 .map((s) => (
-                  <tr key={s.id}>
-                    <td className="mono" style={{ fontWeight: 600 }}>
-                      {s.invoiceNumber}
+                  <tr key={s.id} {...opens(() => open('sale', s.id))}>
+                    <td className="mono">
+                      <b>{s.invoiceNumber}</b>
                     </td>
                     <td className="mono">{s.date}</td>
                     <td>{s.branch}</td>

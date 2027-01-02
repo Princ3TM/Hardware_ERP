@@ -12,11 +12,11 @@ import { bankLines, lineOff } from '../utils/format';
 export const Modal: React.FC<{ title: React.ReactNode; onClose: () => void; wide?: boolean | number; children: React.ReactNode; footer?: React.ReactNode; onSubmit?: () => void; own?: boolean }> = ({ title, onClose, wide, children, footer, onSubmit, own }) => {
   const [typed, setTyped] = useState(false); const hold = !!onSubmit && !own && typed; const leave = useUnsaved(hold, onClose); // typed work is never lost by a slip. `own` is for windows that compare old and new themselves
   const card = useRef<HTMLDivElement>(null); const shut = useRef(leave); shut.current = leave;
-  useEffect(() => { const before = document.activeElement as HTMLElement | null; card.current?.querySelector<HTMLElement>(own ? 'input:not([type=file]):not([type=checkbox]):not([role=combobox]):not([readonly]),select,textarea' : 'input:not([type=file]):not([type=checkbox]),select,textarea')?.focus(); const k = (e: KeyboardEvent) => { const open = document.querySelectorAll('.modal-backdrop'); if (e.key === 'Escape' && open[open.length - 1]?.contains(card.current)) shut.current(); }; document.addEventListener('keydown', k); return () => { document.removeEventListener('keydown', k); before?.focus?.(); }; }, []); // eslint-disable-line
+  useEffect(() => { const before = document.activeElement as HTMLElement | null; (card.current?.querySelector<HTMLElement>(own ? 'input:not([type=file]):not([type=checkbox]):not([role=combobox]):not([readonly]),select,textarea' : 'input:not([type=file]):not([type=checkbox]),select,textarea') || card.current)?.focus(); const k = (e: KeyboardEvent) => { const open = document.querySelectorAll('.modal-backdrop'); if (e.key === 'Escape' && open[open.length - 1]?.contains(card.current)) shut.current(); }; document.addEventListener('keydown', k); return () => { document.removeEventListener('keydown', k); before?.focus?.(); }; }, []); // eslint-disable-line
   const Box = onSubmit ? 'form' : 'div';
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !onSubmit) onClose(); }}>
-      <div className="modal-card" ref={card} role="dialog" aria-modal="true" style={{ maxWidth: typeof wide === 'number' ? wide : wide ? 860 : 520 }}>
+      <div className="modal-card" ref={card} tabIndex={-1} role="dialog" aria-modal="true" style={{ maxWidth: typeof wide === 'number' ? wide : wide ? 860 : 520 }}>
         <Box style={{ display: 'contents' }} onSubmit={onSubmit ? (e: React.FormEvent) => { e.preventDefault(); e.stopPropagation(); onSubmit(); } : undefined} onChange={onSubmit && !own && !typed ? () => setTyped(true) : undefined}>
           <div className="modal-header"><h3 style={{ margin: 0, fontSize: 16 }}>{title}</h3><button type="button" className="btn btn-sm" onClick={leave} aria-label="Close"><X size={14} /></button></div>
           <div className="modal-body">{children}</div>
@@ -25,6 +25,8 @@ export const Modal: React.FC<{ title: React.ReactNode; onClose: () => void; wide
       </div>
     </div>, document.body);
 };
+/** a row that opens its record: a click anywhere on it except on its own buttons, or Enter on the keyboard */
+export const opens = (f?: () => void): React.HTMLAttributes<HTMLTableRowElement> => (!f ? {} : { className: 'click', tabIndex: 0, onClick: (e) => { const t = e.target as HTMLElement; if (!e.currentTarget.contains(t) || t.closest('button,a,input,select,textarea,label,summary') || window.getSelection()?.toString()) return; f(); }, onKeyDown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); f(); } } }); // a window opened from a button in the row is not part of the row
 export const Field: React.FC<{ label: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode; full?: boolean }> = ({ label, hint, children, full }) => (
   <label className="field" style={full ? { gridColumn: '1 / -1' } : undefined}><span className="field-name">{label}</span>{children}{hint && <small className="field-hint">{hint}</small>}</label>
 );
@@ -72,8 +74,8 @@ export const methodCurrency = (store: ReturnType<typeof useErp>['store'], m: str
 
 export const FILES = 'image/*,application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 /** photos and documents kept as proof on a record */
-export const Proofs: React.FC<{ forId: string }> = ({ forId }) => {
-  const { store, can, notify } = useErp(); const mine = store.files.filter((f) => f.forId === forId); const [busy, run] = useBusy(); const box = useRef<HTMLInputElement>(null); const add = (f: File) => void run(async () => { try { await keepFile(store.activeOrgId, forId, f); await store.refresh(); notify('File attached.'); } catch (x) { notify((x as Error).message); } });
+export const Proofs: React.FC<{ forId: string; older?: KeptFile[] }> = ({ forId, older = [] }) => {
+  const { store, can, notify } = useErp(); const here = store.files.filter((f) => f.forId === forId); const mine = [...older.filter((f) => !here.some((x) => x.id === f.id)), ...here]; const [busy, run] = useBusy(); const box = useRef<HTMLInputElement>(null); const add = (f: File) => void run(async () => { try { await keepFile(store.activeOrgId, forId, f); await store.refresh(); notify('File attached.'); } catch (x) { notify((x as Error).message); } });
   const open = async (f: KeptFile) => { try { if (f.mime.startsWith('image/') || f.mime === 'application/pdf') { await viewFile(f.path); return; } const u = await openFile(f.path); const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.download = f.name; a.click(); } catch (e) { notify((e as Error).message); } };
   return <span className="proofs">{mine.map((f) => <button key={f.id} type="button" className="btn btn-sm" title={`${f.by}, ${f.at}`} onClick={() => open(f)}><FileText size={12} /> {f.name.length > 18 ? f.name.slice(0, 16) + '…' : f.name}</button>)}
     {can('files.add') && <><input ref={box} type="file" hidden accept={FILES} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) add(f); }} /><button type="button" className="btn btn-sm" disabled={busy} title="Attach a photo or document" onClick={() => box.current?.click()}><Paperclip size={12} /> {busy ? 'Sending…' : mine.length ? 'Add' : 'Attach'}</button><Camera disabled={busy} onShot={add} /></>}</span>;

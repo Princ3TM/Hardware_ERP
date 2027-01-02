@@ -16,12 +16,12 @@ import type {
 import { formatMoney, getBranchStock } from '../utils/format';
 import { useErp } from '../lib/erp';
 import { ConfirmDialog } from './ConfirmDialog';
-import { useList } from './Kit';
+import { opens, useList } from './Kit';
 import { FindBox, useFind } from './Find';
 import { siftItems } from '../lib/find';
 
 export const StockTakeView: React.FC = () => {
-  const { store, s: settings, displayCurrency, notify: onNotify, can } = useErp();
+  const { store, s: settings, displayCurrency, notify: onNotify, can, open } = useErp();
   const products = useMemo(() => store.products.filter((p) => !p.kind || p.kind === 'stock'), [store.products]);
   const { stockAdjustments } = store;
   const money = (v: number) =>
@@ -366,8 +366,8 @@ export const StockTakeView: React.FC = () => {
               </thead>
               <tbody>
                 {AL.rows.map((a) => (
-                  <tr key={a.id}>
-                    <td className="mono">{a.no}<div style={{ fontSize: 11 }}>{a.date}</div></td>
+                  <tr key={a.id} {...opens(() => open('adjustment', a.id))}>
+                    <td className="mono"><b>{a.no || 'Count'}</b><div style={{ fontSize: 11 }}>{a.date}</div></td>
                     <td>{a.branch}</td>
                     <td>{a.sku} · {a.productName}</td>
                     <td className="num mono">{a.previousQty} → {a.countedQty}</td>

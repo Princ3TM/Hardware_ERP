@@ -20,6 +20,7 @@ import { MyLogin } from './screens/People';
 import { PointToEdit, Texts } from './screens/Texts';
 import { OpenTill } from './screens/Till';
 import { Bell } from './screens/Reports';
+import { Opened } from './screens/Open';
 import { DownloadButton, type Module } from './screens/Download';
 import { Collections, Laybys } from './screens/Yard';
 import type { BillOfQuantities, CurrencyCode, NavTab, SaleItem, TradeDocument } from './types';
@@ -156,10 +157,11 @@ export const App: React.FC = () => {
   const [quote, setQuote] = useState<{ id: string; customerName: string; contractorId?: string; branch: string } | undefined>();
   const [mine, setMine] = useState(false);
   const [point, setPoint] = useState(false);
+  const [seen, setSeen] = useState<{ kind: string; id: string }[]>([]); const open = (kind: string, id: string) => setSeen((l) => { const i = l.findIndex((x) => x.id === id); return i >= 0 ? l.slice(0, i + 1) : [...l, { kind, id }]; }); // the records opened one from another, so that Back works
   const { settings: s, can } = store;
 
   const may = (t: NavTab) => t === 'backups' ? store.currentRole === 'owner' : (t === 'position' ? store.currentRole === 'owner' : can(...(NEED[t] || []))) && (!MODULE[t] || s.activeModules?.[MODULE[t]!] !== false);
-  const selectTab = async (id: NavTab) => { if (id !== activeTab && !(await mayLeave())) return; setActiveTab(id); setMobileMenuOpen(false); window.scrollTo(0, 0); };
+  const selectTab = async (id: NavTab) => { if (id !== activeTab && !(await mayLeave())) return; setSeen([]); setActiveTab(id); setMobileMenuOpen(false); window.scrollTo(0, 0); };
   useEffect(() => { if (store.loaded) { applyBrandColor(s.brandColor || '#d45d1e'); applyUiCustomisation(s, loadDevicePrefs()); } }, [store.loaded, s.brandColor, s.erpConfig]); // eslint-disable-line
   useEffect(() => { applyTab(s.shopName, s.faviconDataUrl, store.stage === 'ready' ? PAGE_TITLES[activeTab] : undefined); }, [s.shopName, s.faviconDataUrl, activeTab, store.stage, s.texts]);
   useEffect(() => { if (store.loaded && !may(activeTab)) { const first = (['pos', 'insights', 'inventory', 'purchase_orders', 'invoices', 'books', 'cashups', 'boq', 'staff', 'settings'] as NavTab[]).find(may); if (first) setActiveTab(first); } }, [store.loaded, store.perms, store.activeOrgId]); // eslint-disable-line
@@ -175,7 +177,7 @@ export const App: React.FC = () => {
   const stuck = store.queued.filter((q) => q.problem);
 
   return (
-    <ErpContext.Provider value={{ store, displayCurrency, notify, go: (t) => void selectTab(t) }}>
+    <ErpContext.Provider value={{ store, displayCurrency, notify, go: (t) => void selectTab(t), open }}>
     <div className="erp-shell">
       <aside className={`erp-sidebar ${mobileMenuOpen ? 'open' : ''}`}>
         <div className="brand-header">
@@ -259,6 +261,7 @@ export const App: React.FC = () => {
       {toast && <div className="toast" role="status">{toast}</div>}
       {store.asking && <Approve ask={store.asking} />}
       {store.needTill && <OpenTill onClose={() => store.setNeedTill(false)} />}
+      {store.loaded && seen.length > 0 && <Opened key={seen[seen.length - 1].id} at={seen[seen.length - 1]} back={seen.length > 1 ? () => setSeen(seen.slice(0, -1)) : undefined} onClose={() => setSeen([])} />}
       {mine && <MyLogin onClose={() => setMine(false)} />}
       {point && <PointToEdit onStop={() => setPoint(false)} />}
     </div>

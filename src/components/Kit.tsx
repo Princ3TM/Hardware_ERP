@@ -6,6 +6,7 @@ import { Camera as CameraIcon, FileText, Paperclip, Printer, X } from 'lucide-re
 import { keepFile, openFile, PRACTICE, viewFile } from '../lib/db';
 import { useErp } from '../lib/erp';
 import type { BankPlace, KeptFile } from '../types';
+import { RULES, weak } from '../../supabase/functions/staff/strong';
 import { bankLines, lineOff } from '../utils/format';
 
 export const Modal: React.FC<{ title: React.ReactNode; onClose: () => void; wide?: boolean | number; children: React.ReactNode; footer?: React.ReactNode; onSubmit?: () => void; own?: boolean }> = ({ title, onClose, wide, children, footer, onSubmit, own }) => {
@@ -27,6 +28,11 @@ export const Modal: React.FC<{ title: React.ReactNode; onClose: () => void; wide
 export const Field: React.FC<{ label: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode; full?: boolean }> = ({ label, hint, children, full }) => (
   <label className="field" style={full ? { gridColumn: '1 / -1' } : undefined}><span className="field-name">{label}</span>{children}{hint && <small className="field-hint">{hint}</small>}</label>
 );
+/** choosing a password: shows what is still missing while it is typed */
+export const NewPass: React.FC<{ label: string; value: string; set: (v: string) => void }> = ({ label, value, set }) => {
+  const [see, setSee] = useState(false); const all = RULES.every(([, ok]) => ok(value)); const why = all ? weak(value) : '';
+  return <div className="field"><label className="field"><span className="field-name">{label}</span><input className="input" type={see ? 'text' : 'password'} autoComplete="new-password" minLength={10} maxLength={72} required value={value} onChange={(e) => set(e.target.value)} /></label><ul className="pass-rules" aria-label="The password needs">{RULES.map(([l, ok]) => <li key={l} className={ok(value) ? 'ok' : ''}>{l}</li>)}</ul>{why && <small className="field-hint" role="alert"><b>{why}</b></small>}<label className="tick-line" style={{ fontSize: 12.5 }}><input type="checkbox" checked={see} onChange={(e) => setSee(e.target.checked)} /> Show the password</label></div>;
+};
 export const Tick: React.FC<{ on: boolean; set: (v: boolean) => void; label: React.ReactNode; hint?: React.ReactNode; disabled?: boolean }> = ({ on, set, label, hint, disabled }) => (
   <label className="tick"><input type="checkbox" checked={on} disabled={disabled} onChange={(e) => set(e.target.checked)} /><span><b>{label}</b>{hint && <small>{hint}</small>}</span></label>
 );

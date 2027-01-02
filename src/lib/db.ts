@@ -1,6 +1,8 @@
 // The one way to the database. Every screen asks through call(). It is either Supabase (the real company) or a practice company inside this browser.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type * as Practice from './practice';
+import { weak } from '../../supabase/functions/staff/strong';
+import { checkHere, forget, remember, startShut, tabOnly } from './shut';
 
 const env = import.meta.env;
 export const PRACTICE = !env.VITE_SUPABASE_URL;
@@ -14,11 +16,12 @@ export class RuleError extends Error {
   code: string; detail: unknown;
   constructor(message: string, code = '', detail: unknown = null) { super(message); this.code = code; this.detail = detail; }
 }
+if (!PRACTICE) startShut();
 export interface Person { id: string; name: string; email: string }
 
 let sb: SupabaseClient | null = null;
 let practice: typeof Practice | null = null;
-export const supabase = () => (sb ??= createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_KEY, { auth: { flowType: 'pkce' } }));
+export const supabase = () => (sb ??= createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_KEY, { auth: { flowType: 'pkce', storage: tabOnly } }));
 export const practiceTools = () => practice!;
 export async function startPractice(say: (t: string) => void) { practice = await import('./practice'); await practice.boot(say); }
 
@@ -36,6 +39,7 @@ const parse = (d: unknown) => { try { return typeof d === 'string' ? JSON.parse(
 export async function call<T = any>(fn: string, p: Record<string, unknown> = {}): Promise<T> {
   if (!isOnline()) throw new NetError('No internet');
   if (PRACTICE) return practice!.run(fn, p) as Promise<T>;
+  if (here) await goOnline();
   let timer = 0;
   const gone = new Promise<never>((_, bad) => { timer = window.setTimeout(() => bad(lost('The internet is too slow')), 20000); });
   let r;
@@ -50,32 +54,39 @@ export async function call<T = any>(fn: string, p: Record<string, unknown> = {})
 }
 
 // ---- signing in ----
+let here: { uid: string; email: string; id: string; password: string } | null = null; let joining: Promise<void> | null = null; // signed in while the internet was down. Only in memory, until the real sign-in can be done
+function goOnline(): Promise<void> { return (joining ??= (async () => { const w = here!; try { await realSignIn(w.id, w.password); here = null; } catch (e) { if (/internet|did not answer/i.test((e as Error).message)) throw new NetError('The internet is not steady yet'); here = null; throw new SignedOut('Please sign in again'); } })().finally(() => { joining = null; })); }
 export async function currentPerson(): Promise<Person | null> {
   if (PRACTICE) return practice!.current();
+  if (here) return { id: here.uid, name: '', email: here.email };
   const { data } = await supabase().auth.getSession(); const u = data.session?.user;
   return u ? { id: u.id, name: '', email: u.email || '' } : null;
 }
 export async function signIn(id: string, password: string): Promise<void> {
-  if (PRACTICE) return practice!.signIn(id, password);
-  if (id.includes('@')) { const { error } = await supabase().auth.signInWithPassword({ email: id.trim().toLowerCase(), password }); if (error) throw new Error(/fetch/i.test(error.message) ? 'No internet' : 'The email or password is not right'); return; }
-  const r = await staff('login', { mobile: id, password });
-  const { error } = await supabase().auth.setSession(r.session); if (error) throw new Error('Could not sign in. Try again');
+  if (PRACTICE) return practice!.signIn(id, password); here = null;
+  if (isOnline()) try { await realSignIn(id, password); return; } catch (e) { if (!/^No internet|did not answer/.test((e as Error).message)) throw e; } // the phone says it is connected, but nothing gets through
+  here = { ...(await checkHere(id, password)), id, password };
 }
-export const signOut = async () => { if (PRACTICE) practice!.signOut(); else await supabase().auth.signOut(); };
+async function realSignIn(id: string, password: string): Promise<void> {
+  if (id.includes('@')) { const { data, error } = await supabase().auth.signInWithPassword({ email: id.trim().toLowerCase(), password }); if (error) throw new Error(/fetch/i.test(error.message) ? 'No internet' : 'The email or password is not right'); void remember(id, password, data.user.id, data.user.email || ''); return; }
+  const r = await staff('login', { mobile: id, password });
+  const { data, error } = await supabase().auth.setSession(r.session); if (error || !data.user) throw new Error('Could not sign in. Try again'); void remember(id, password, data.user.id, data.user.email || '');
+}
+export const signOut = async () => { if (PRACTICE) return practice!.signOut(); if (here) { here = null; return; } await supabase().auth.signOut({ scope: 'local' }); };
 export async function forgotPassword(email: string) {
   if (PRACTICE) return;
   const { error } = await supabase().auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: window.location.origin + window.location.pathname });
   if (error) throw new Error(/rate|seconds/i.test(error.message) ? 'Wait a minute, then try again' : 'The email could not be sent. Try again later');
 }
-export async function changePassword(password: string) {
-  if (password.length < 8) throw new Error('Use at least 8 letters or numbers');
+export async function changePassword(password: string, who = '') {
+  const why = weak(password, who); if (why) throw new Error(why);
   if (PRACTICE) return practice!.changePassword(password);
-  const { error } = await supabase().auth.updateUser({ password });
+  const { data, error } = await supabase().auth.updateUser({ password }); if (data.user) forget(data.user.id);
   if (error) throw new Error(/different/i.test(error.message) ? 'Choose a password you have not used before' : /weak|leak|pwned/i.test(error.message) ? 'That password is too easy to guess' : 'The password could not be saved. Try again');
 }
 export async function signUp(email: string, password: string): Promise<boolean> {
   if (PRACTICE) throw new Error('This is the practice company');
-  const { data, error } = await supabase().auth.signUp({ email: email.trim().toLowerCase(), password });
+  const why = weak(password, email); if (why) throw new Error(why); const { data, error } = await supabase().auth.signUp({ email: email.trim().toLowerCase(), password });
   if (error) throw new Error(/disabled|not allowed/i.test(error.message) ? 'New sign-ups are switched off. Ask the owner to add you' : error.message);
   return !!data.session;
 }

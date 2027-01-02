@@ -1,3 +1,4 @@
+import { Pic } from '../screens/Pics';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
@@ -448,6 +449,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
                     className="pos-item-card"
                     onClick={() => addToCart(p)}
                   >
+                    <Pic p={p} quiet />
                     <div>
                       <div
                         style={{
@@ -1159,6 +1161,7 @@ export const PosView: React.FC<{ initialCart?: SaleItem[]; quote?: { id: string;
                           onNotify(`Added ${p.name} to cart.`);
                         }}
                       >
+                    <Pic p={p} quiet />
                         <div>
                           <div
                             style={{

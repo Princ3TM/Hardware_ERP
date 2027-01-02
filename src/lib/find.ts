@@ -3,7 +3,7 @@ const NUM = /^([a-z]{0,6})[ -]*(?:(\d{4})[ -]+)?0*(\d{1,9})$/;
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 /** 0 is the very record asked for, 1 begins like it, 2 has it somewhere, -1 is not it */
 export function rank(q: string, no: string | undefined, words: (string | number | undefined | null)[] = []): number {
-  const t = q.trim().toLowerCase(); if (!t) return 0; const n = (no || '').toLowerCase(); if (n && (n === t || (plain(t) && plain(n) === plain(t)))) return 0; const all = words.filter((w) => w !== undefined && w !== null && w !== '').map((w) => String(w).toLowerCase()); if (all.includes(t)) return 0;
+  const t = q.trim().toLowerCase(); if (!t) return 0; const n = (no || '').toLowerCase(); if (n && (n === t || (plain(t) && plain(n) === plain(t)))) return 0; const all = words.filter((w) => w !== undefined && w !== null && w !== '').flatMap((w) => { const x = String(w).toLowerCase(); return x.startsWith('+263') ? [x, '0' + x.slice(4)] : [x]; }); if (all.includes(t) || (/^\+?[0-9 ()-]{6,}$/.test(t) && all.some((w) => /^[+0]/.test(w) && w.replace(/\D/g, '').includes(t.replace(/\D/g, ''))))) return 0;
   const m = t.match(NUM); if (m && n) { const r = n.match(/^([a-z]*)-?(?:(\d{4})-)?0*(\d+)$/); if (r && r[3] === m[3] && r[1].startsWith(m[1]) && (!m[2] || m[2] === r[2])) return 0; }
   if (all.some((w) => w.startsWith(t)) || (n && n.startsWith(t))) return 1; const hay = [n, ...all].join(' '); return t.split(/\s+/).every((w) => hay.includes(w)) ? 2 : -1;
 }

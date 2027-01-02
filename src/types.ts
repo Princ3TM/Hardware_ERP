@@ -98,6 +98,7 @@ export interface Product {
   id: string;
   /** shows on the website. Missing when no website is connected */
   web?: boolean;
+  pics?: { url: string; thumb?: string; path?: string; small?: string }[];
   sku: string;
   barcode?: string;
   name: string;

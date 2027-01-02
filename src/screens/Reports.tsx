@@ -91,7 +91,7 @@ export const AlertLevels: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 };
 
 // ---- the bell ----
-interface Note { id: string; kind: 'report' | 'stock' | 'problem'; title: string; at: string; unread: boolean; send?: boolean; from?: string; to?: string }
+interface Note { id: string; kind: 'report' | 'stock' | 'problem' | 'order'; title: string; at: string; unread: boolean; send?: boolean; from?: string; to?: string }
 export const Bell: React.FC = () => {
   const { store, s } = useErp(); const n = Number((s as unknown as { bell?: number }).bell) || 0; const [open, setOpen] = useState(false); const [list, setList] = useState<Note[] | null>(null); const [one, setOne] = useState<{ note: Note; title: string; phone?: string; body: Report | StockNote | { text: string } } | null>(null); const [q, setQ] = useState(''); const box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!open) return; void store.ask('bell').then((r) => setList((r as Note[]) || [])); }, [open, n]); // eslint-disable-line
@@ -103,6 +103,6 @@ export const Bell: React.FC = () => {
 };
 const OneNote: React.FC<{ one: { note: Note; title: string; phone?: string; body: Report | StockNote | { text: string } }; onClose: () => void }> = ({ one, onClose }) => {
   const { go, can } = useErp(); const text = 'text' in one.body ? one.body.text : ''; const r = text ? null : (one.body as Report | StockNote); const files = useFiles(r, one.title);
-  if (!r) return <Modal title={one.title} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Close</button>{can('settings.edit') && <button className="btn btn-primary" onClick={() => { onClose(); settingsAt.tab = 'report'; go('settings'); }}>Open Settings</button>}</>}><p style={{ margin: 0 }}>{text}</p></Modal>;
+  if (!r) return <Modal title={one.title} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Close</button>{one.note.kind === 'order' ? <button className="btn btn-primary" onClick={() => { onClose(); go('quotes'); }}>Open Quotes</button> : can('settings.edit') && <button className="btn btn-primary" onClick={() => { onClose(); settingsAt.tab = 'report'; go('settings'); }}>Open Settings</button>}</>}><p style={{ margin: 0 }}>{text}</p></Modal>;
   const wa = waLink('figures' in r ? reportText(r) : stockText(r), one.phone); return <Paper wide place="report" title={one.title} onClose={onClose} extra={files} whatsapp={wa} meta={[['For', 'figures' in r ? period(r) : ''], ['Branch', r.branch], ['Made', r.made], ['WhatsApp to', one.phone]]}>{'figures' in r ? <ReportBody r={r} /> : <><p>These items are at or below their alert level.</p>{r.tables.map((t) => <Rows key={t.id} t={t} />)}</>}</Paper>;
 };

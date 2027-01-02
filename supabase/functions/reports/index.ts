@@ -1,12 +1,12 @@
 // Sends the emails that wait in the outbox: automated reports and low stock alerts. Only the database's own clock can wake it, with a pass that works once.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { fileName, reportEmail, reportPdf, stockEmail, type Report, type StockNote } from './render.ts';
+import { fileName, orderEmail, reportEmail, reportPdf, stockEmail, type OrderNote, type Report, type StockNote } from './render.ts';
 const get = (k: string) => (Deno.env.get(k) || '').trim(); const say = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
 const b64 = (u: Uint8Array) => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); };
-interface Letter { id: string; kind: string; to_addr: string; title: string; body: Report | StockNote; top: { name: string; address?: string; phone?: string; color?: string } }
+interface Letter { id: string; kind: string; to_addr: string; title: string; body: Report | StockNote | OrderNote; top: { name: string; address?: string; phone?: string; color?: string } }
 async function send(l: Letter): Promise<{ why: string; final: boolean } | null> { // null when it went
   const key = get('RESEND_API_KEY'); if (!key) return { why: 'The email service is not connected yet', final: true };
-  const m = l.kind === 'stock' ? stockEmail(l.body as StockNote, l.title, l.top) : reportEmail(l.body as Report, l.title, l.top); const attachments: { filename: string; content: string }[] = [];
+  const m = l.kind === 'order' ? orderEmail(l.body as OrderNote, l.title, l.top) : l.kind === 'stock' ? stockEmail(l.body as StockNote, l.title, l.top) : reportEmail(l.body as Report, l.title, l.top); const attachments: { filename: string; content: string }[] = [];
   if (l.kind === 'report' && (l.body as Report).size !== 'simple') { const r = l.body as Report; attachments.push({ filename: fileName(l.title, r, 'pdf'), content: b64(new Uint8Array(await (await reportPdf(r, l.title, { name: l.top.name, lines: [l.top.address || '', l.top.phone || ''] })).arrayBuffer())) }); }
   try { const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Idempotency-Key': `buildforge-${l.id}` }, body: JSON.stringify({ from: get('RESEND_FROM') || 'BuildForge <onboarding@resend.dev>', to: [l.to_addr], ...m, ...(attachments.length ? { attachments } : {}) }) });
     if (r.ok) { await r.body?.cancel(); return null; } const j = await r.json().catch(() => ({})); const said = String(j.message || `The email service said no (${r.status})`).slice(0, 250);

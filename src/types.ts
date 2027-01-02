@@ -51,6 +51,8 @@ export const DEFAULT_UNITS: ConstructionUnit[] = [
 
 export interface ShopSettings {
   id?: string;
+  /** only when a website is connected to this company */
+  web?: { email?: string; remind: number; url?: string; shown: number; waiting: number };
   shopName: string;
   address: string;
   phone: string;
@@ -94,6 +96,8 @@ export interface ShopSettings {
 
 export interface Product {
   id: string;
+  /** shows on the website. Missing when no website is connected */
+  web?: boolean;
   sku: string;
   barcode?: string;
   name: string;
@@ -362,6 +366,8 @@ export interface TradeDocument {
   invoiceId?: string;
   invoiceNumber?: string;
   note?: string;
+  /** came from the website */
+  online?: { order: string; pay: string; ful: string };
 }
 
 export interface ShiftMoney { blind?: boolean; expected: number; usd: number; float: number; in: number; out: number; toHq: number }

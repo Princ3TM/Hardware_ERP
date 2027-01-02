@@ -1377,3 +1377,4 @@ tr.click[tabindex] > td:first-child b, tr.click[tabindex] b.opens { text-decorat
 @media print { body.paper-open .modal-backdrop:not(.paper-back) { display: none !important; } }
 b.opens { font-weight: 600; }
 .first-count { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 12px; background: var(--accent-soft); border-radius: 10px; }
+.gate-back { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; font-size: 13.5px; color: var(--text-secondary); text-decoration: underline; }

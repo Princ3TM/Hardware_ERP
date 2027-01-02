@@ -169,7 +169,7 @@ export const App: React.FC = () => {
 
   if (store.stage !== 'ready') return <><Gate store={store} key={store.stage} />{toast && <div className="toast" role="status">{toast}</div>}</>;
 
-  const lowStockCount = store.products.filter(isLow).length;
+  const lowStockCount = store.products.filter(isLow).length; const webWait = store.products.filter((p) => p.webWait).length;
   const toTill = (items: SaleItem[]) => { const m = new Map<string, SaleItem>(); for (const i of items) { const o = m.get(i.productId); m.set(i.productId, o ? { ...o, qty: o.qty + i.qty, lineTotal: Math.round((o.qty + i.qty) * o.unitPrice * 100) / 100 } : i); } setQuote(undefined); setCart([...m.values()]); void selectTab('pos'); };
   const handleSendBoqToPos = (boq: BillOfQuantities) => toTill(boq.sections.flatMap((sec) => sec.items.map((it) => { const p = store.products.find((x) => x.id === it.productId); const qty = Math.ceil(calcBoqItemEffectiveQty(it)); return { productId: p?.id || it.id, sku: p?.sku || 'BOQ-ITEM', name: p?.name || it.description, category: p?.category || 'Other', unit: it.unit, qty, discountPct: 0, unitPrice: it.unitRate, costPrice: 0, lineTotal: Math.round(qty * it.unitRate * 100) / 100, auto: !!p && it.unitRate === p.sellingPrice, kind: p?.kind || (p ? 'stock' : 'free') }; })));
   const handleLoadQuoteToPos = (d: TradeDocument) => { setQuote({ id: d.id, customerName: d.customerName, contractorId: d.contractorId, branch: d.branch }); setCart(d.items.map((it) => ({ productId: it.productId || it.name, sku: it.sku || '', name: it.name, category: '', unit: it.unit, qty: it.qty, discountPct: it.discountPct || 0, unitPrice: it.unitPrice, costPrice: 0, lineTotal: it.lineTotal, kind: store.products.find((p) => p.id === it.productId)?.kind }))); void selectTab('pos'); };
@@ -190,7 +190,7 @@ export const App: React.FC = () => {
           {main('pos', <ShoppingCart size={16} />, 'Point of Sale (Till)')}
           {main('inventory', <Package size={16} />, 'Inventory', lowStockCount)}
           {main('stock_take', <ClipboardCheck size={16} />, 'Stock Take')}
-          {main('prices', <Tags size={16} />, 'Prices')}
+          {main('prices', <Tags size={16} />, 'Prices', can('stock.price') ? webWait : 0)}
           {SALES_MENU.some((i) => may(i.id)) && <button type="button" className="nav-group-toggle" aria-expanded={salesOpen} onClick={() => setSalesOpen((v) => !v)}>{salesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<ShoppingCart size={15} /><span>Sales</span></button>}
           {salesOpen && <div className="nav-submenu">{menu(SALES_MENU)}</div>}
           {PURCHASES_MENU.some((i) => may(i.id)) && <button type="button" className="nav-group-toggle" aria-expanded={purchasesOpen} onClick={() => setPurchasesOpen((v) => !v)}>{purchasesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<ShoppingBag size={15} /><span>Purchases</span></button>}

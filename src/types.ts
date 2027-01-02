@@ -98,6 +98,8 @@ export interface Product {
   id: string;
   /** shows on the website. Missing when no website is connected */
   web?: boolean;
+  /** a new price waits to be confirmed for the website */
+  webWait?: boolean;
   pics?: { url: string; thumb?: string; path?: string; small?: string }[];
   sku: string;
   barcode?: string;

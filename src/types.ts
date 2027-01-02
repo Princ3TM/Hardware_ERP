@@ -699,6 +699,7 @@ export type NavTab =
   | 'inventory'
   | 'position'
   | 'capital'
+  | 'old'
   | 'stock_take'
   | 'customers'
   | 'collections'

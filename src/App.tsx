@@ -2,7 +2,7 @@ import { mayLeave } from './lib/unsaved';
 import { askFirst } from './lib/ask';
 import { BackupWarning } from './components/BackupWarning';
 import React, { useEffect, useState } from 'react';
-import {
+import { Archive,
   ArrowRightLeft, Banknote, BarChart3, BookOpen, Building2, Calculator, CalendarCheck, Camera, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, Hammer, Landmark, LogOut, Menu, Package, Palette, PiggyBank, Plus, Scale, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Sliders, Tags, Truck, Type, UserCheck, UserPlus, Users, Wallet, WifiOff, X,
   DatabaseBackup,
 } from 'lucide-react';
@@ -38,6 +38,7 @@ const DocumentsView = page(() => import('./components/DocumentsView').then((m) =
 const PayrollView = page(() => import('./components/PayrollView').then((m) => m.PayrollView));
 const SalesLedgerView = page(() => import('./components/SalesLedgerView').then((m) => m.SalesLedgerView));
 const PurchasesLedgerView = page(() => import('./components/PurchasesLedgerView').then((m) => m.PurchasesLedgerView));
+const Old = page(() => import('./screens/Old').then((m) => m.Old));
 const BankingView = page(() => import('./components/BankingView').then((m) => m.BankingView));
 const RfqMatcherView = page(() => import('./components/RfqMatcherView').then((m) => m.RfqMatcherView));
 const StaffHubView = page(() => import('./components/StaffHubView').then((m) => m.StaffHubView));
@@ -89,7 +90,7 @@ const PAGE_TITLES: Record<NavTab, string> = {
   books: 'Reports & Books',
   insights: 'Overview',
   position: 'Financial Position',
-  capital: 'Assets, Loans & Owner',
+  capital: 'Assets, Loans & Owner', old: 'Old Records',
   active_modules: 'Active Modules',
   settings: 'Settings',
   customisation: 'Customisation',
@@ -103,7 +104,7 @@ const PAGE_TITLES: Record<NavTab, string> = {
 const NEED: Partial<Record<NavTab, string[]>> = {
   pos: ['sales.till'], inventory: ['stock.view'], stock_take: ['stock.count'], customers: ['customers.view'], collections: ['sales.collect'], laybys: ['layby'], builders: ['customers.view'], prices: ['stock.view'], quotes: ['quotes.view'], invoices: ['sales.invoice', 'pay_in.add', 'sales.view_all'], sales_receipts: ['sales.till', 'sales.view_all'], recurring_invoices: ['recurring.edit'], payments_received: ['pay_in.add', 'records.edit'], credit_notes: ['credit.customer'],
   vendors: ['suppliers.view'], expenses: ['expenses.view', 'expenses.add'], recurring_expenses: ['recurring.edit'], purchase_orders: ['po.view'], po_upload: ['po.edit'], bills: ['bills.view'], recurring_bills: ['recurring.edit'], payments_made: ['pay_out.add', 'records.edit'], vendor_credits: ['credit.supplier'],
-  banking: ['bank.view'], cashups: ['sales.till', 'cash.all', 'cash.hq'], boq: ['boq.view'], calculator: ['calc.use', 'calc.setup'], rfq_matcher: ['quotes.edit', 'boq.edit'], staff: ['staff.view', 'staff.edit'], daily_register: ['staff.attendance'], advances_loans: ['staff.advances'], payroll: ['payroll.view', 'payroll.run'], capital: ['capital.edit'], books: ['books.view'], insights: ['books.view', 'sales.view_all'],
+  banking: ['bank.view'], cashups: ['sales.till', 'cash.all', 'cash.hq'], boq: ['boq.view'], calculator: ['calc.use', 'calc.setup'], rfq_matcher: ['quotes.edit', 'boq.edit'], staff: ['staff.view', 'staff.edit'], daily_register: ['staff.attendance'], advances_loans: ['staff.advances'], payroll: ['payroll.view', 'payroll.run'], capital: ['capital.edit'], books: ['books.view'], insights: ['books.view', 'sales.view_all'], old: ['old.view'],
   active_modules: ['settings.edit'], customisation: ['branding.edit', 'settings.edit'], texts: ['texts.edit'], users_roles: ['users.edit', 'roles.edit'], audit_backup: ['audit.view'], migration: ['import'], settings: ['settings.edit', 'rates.edit', 'month.lock', 'branding.edit'],
 };
 /** which module each screen belongs to, for switching modules off */
@@ -140,7 +141,7 @@ const OTHER_MENU: { heading: string; items: { id: NavTab; label: string; icon: R
   { heading: 'Estimating', items: [{ id: 'calculator', label: 'Material Calculator', icon: <Calculator size={16} /> }, { id: 'boq', label: 'Bill of Quantities', icon: <ClipboardList size={16} /> }, { id: 'rfq_matcher', label: 'Quote From a List', icon: <Camera size={16} /> }] },
   { heading: 'Banking & Cash', items: [{ id: 'banking', label: 'Banking', icon: <Landmark size={16} /> }, { id: 'cashups', label: 'Till Cash-Ups', icon: <Wallet size={16} /> }] },
   { heading: 'Staff & Payroll', items: [{ id: 'staff', label: 'Staff', icon: <UserPlus size={16} /> }, { id: 'daily_register', label: 'Daily Register', icon: <CalendarCheck size={16} /> }, { id: 'advances_loans', label: 'Advances & Loans', icon: <PiggyBank size={16} /> }, { id: 'payroll', label: 'Payroll', icon: <Banknote size={16} /> }] },
-  { heading: 'Accounting & Reports', items: [{ id: 'books', label: 'Reports & Books', icon: <BookOpen size={16} /> }, { id: 'position', label: 'Financial Position', icon: <Scale size={16} /> }, { id: 'capital', label: 'Assets, Loans & Owner', icon: <Truck size={16} /> }, { id: 'insights', label: 'Overview', icon: <BarChart3 size={16} /> }] },
+  { heading: 'Accounting & Reports', items: [{ id: 'books', label: 'Reports & Books', icon: <BookOpen size={16} /> }, { id: 'position', label: 'Financial Position', icon: <Scale size={16} /> }, { id: 'capital', label: 'Assets, Loans & Owner', icon: <Truck size={16} /> }, { id: 'insights', label: 'Overview', icon: <BarChart3 size={16} /> }, { id: 'old', label: 'Old Records', icon: <Archive size={16} /> }] },
   { heading: 'System', items: [{ id: 'settings', label: 'Settings', icon: <Settings size={16} /> }, { id: 'users_roles', label: 'Users & Roles', icon: <Users size={16} /> }, { id: 'customisation', label: 'Customisation', icon: <Palette size={16} /> }, { id: 'texts', label: 'Words & Menu Names', icon: <Type size={16} /> }, { id: 'active_modules', label: 'Active Modules', icon: <Sliders size={16} /> }, { id: 'audit_backup', label: 'Activity Log', icon: <ShieldCheck size={16} /> }, { id: 'backups', label: 'Backups', icon: <DatabaseBackup size={16} /> }, { id: 'migration', label: 'Import Data', icon: <ArrowRightLeft size={16} /> }] },
 ];
 
@@ -249,6 +250,7 @@ export const App: React.FC = () => {
             {activeTab === 'books' && <BooksView />}
             {activeTab === 'position' && <PositionView />}
             {activeTab === 'capital' && <CapitalView />}
+            {activeTab === 'old' && <Old />}
             {activeTab === 'insights' && <InsightsView />}
             {activeTab === 'backups' && <Backups />}
             {(activeTab === 'active_modules' || activeTab === 'customisation' || activeTab === 'users_roles' || activeTab === 'audit_backup') && <SystemHubView mode={activeTab} />}

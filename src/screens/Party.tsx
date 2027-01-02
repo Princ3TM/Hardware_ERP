@@ -5,6 +5,7 @@ import { useErp } from '../lib/erp';
 import { askFirst } from '../lib/ask';
 import { keepFile, openFile, viewFile } from '../lib/db';
 import { categoriesOf, reminder } from '../utils/format';
+import { OldWith } from './Old';
 import { Camera, FILES, Empty, Field, Modal, opens, Tick, useBusy, useList, useUnsaved } from '../components/Kit';
 import { useFind } from '../components/Find';
 import { PayBox } from './Payments';
@@ -43,6 +44,7 @@ export const PartyPage: React.FC<{ kind: PartyKind; id: string; onBack: () => vo
     <div className="panel"><div className="panel-header"><h2 className="panel-title">Details</h2></div><div className="panel-body"><dl className="party-facts">{facts.filter(([, x]) => x !== undefined && x !== '' && x !== null).map(([k, x]) => <div key={k} style={k === 'Notes' ? { gridColumn: '1 / -1' } : undefined}><dt>{k}</dt><dd>{x}</dd></div>)}</dl></div></div>
     <Documents forId={id} name={name} may={may} />
     <div className="panel"><div className="panel-header"><h2 className="panel-title">History</h2><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{F.box}{L.dates}</div></div>{!d ? <Empty title="Getting the history…" /> : F.none(L.kept.length, <Empty title="Nothing yet" />, L.any) || <div className="table-wrap"><table className="erp-table"><thead><tr><th>Date</th><th>No.</th><th>What</th><th>Note</th><th className="num">Amount</th><th className="num">Left to pay</th><th>Status</th></tr></thead><tbody>{L.rows.map((l) => <tr key={`${l.kind}${l.id}`} {...opens(OPENS.has(l.kind) ? () => open(l.kind, String(l.id)) : undefined)}><td className="mono">{l.date}</td><td className="mono"><b>{l.no}</b></td><td>{l.what}</td><td>{l.note}</td><td className="num">{l.total === undefined ? '' : money(l.total)}</td><td className="num">{l.left ? <b>{money(l.left)}</b> : ''}</td><td>{l.status === 'On Credit' ? 'Unpaid' : l.status}</td></tr>)}</tbody></table></div>}{L.pages}</div>
+    {can('old.view') && <OldWith name={name} vendor={!cust} />}
     {edit && <PartyForm kind={kind} start={p} onClose={() => { setEdit(false); void load(); }} />}{st && <Statement party={{ id, name, phone: p.phone, no: p.no }} supplier={!cust} onClose={() => setSt(false)} />}{pay && <PayBox direction={cust ? 'received' : 'made'} partyId={id} onClose={() => { setPay(false); void load(); }} />}</div>;
 };
 

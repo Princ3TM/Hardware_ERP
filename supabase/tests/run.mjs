@@ -7,6 +7,7 @@ import { testDownloads } from './downloads.mjs';
 import { testPosition } from './position.mjs';
 import testQuality from './quality.mjs';
 import testReset from './reset.mjs';
+import testOld from './old.mjs';
 import testShop from './shop.mjs';
 import testCare from './care.mjs';
 import testOpen from './open.mjs';
@@ -129,5 +130,5 @@ console.log('ZIMRA queue'); const fis = (fn, p) => db.query('select public.bf_fi
 
 console.log('History cannot be rewritten'); await no('edit the ledger', () => db.query('update app.gl set debit=1 where id=1'), /cannot be changed/); await no('delete stock history', () => db.query('delete from app.moves'), /cannot be changed/); await no('delete the log', () => db.query("delete from app.recs where kind='activity'"), /cannot be changed/); await sound('at the end'); const fin = await books(); const sum = k => +fin.trial.reduce((a, r) => a + r[k], 0).toFixed(2); is('trial balance', sum('debit'), sum('credit')); const used = new Set((await db.query('select distinct fn from app.done')).rows.map(r => r.fn));
 await testNumbers({ db, is, no, by, as, sync, U, org, org2, item, cem }); await testEditing({ db, as, by, is, no, U, user, staff }); await testReports({ db, as, is, no, U, user, staff }); await testDownloads({ db, as, is, no, U, user, staff }); await testPosition({ db, as, is, no, U, user, staff }); await testQuality({ db, as, is, no, U, user, staff });
-await testShop({ db, as, is, no, U, org, org2 }); await testCare({ db, as, is, no, U, org, org2 }); await testOpen({ db, as, is, no, U, org, org2 }); await testBackups({ db, is, no, by, sync, U, org, org2, sound, item, cem }); await testReset({ db, as, is, no, U, org, org2 });
+await testShop({ db, as, is, no, U, org, org2 }); await testCare({ db, as, is, no, U, org, org2 }); await testOpen({ db, as, is, no, U, org, org2 }); await testOld({ db, as, is, no, U, org, org2 }); await testBackups({ db, is, no, by, sync, U, org, org2, sound, item, cem }); await testReset({ db, as, is, no, U, org, org2 });
 console.log(`\n${ok} checks passed, ${bad.length} failed`); await db.end(); process.exit(bad.length ? 1 : 0);

@@ -1376,3 +1376,4 @@ tr.click[tabindex] > td:first-child b, tr.click[tabindex] b.opens { text-decorat
 @media (max-width: 640px) { .rec-item { flex-direction: column; } .rec-item .party-facts { width: 100%; grid-template-columns: 1fr 1fr; } .rec .party-facts { grid-template-columns: 1fr 1fr; } }
 @media print { body.paper-open .modal-backdrop:not(.paper-back) { display: none !important; } }
 b.opens { font-weight: 600; }
+.first-count { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 12px; background: var(--accent-soft); border-radius: 10px; }

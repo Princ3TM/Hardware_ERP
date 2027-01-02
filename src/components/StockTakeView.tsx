@@ -34,7 +34,7 @@ export const StockTakeView: React.FC = () => {
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({}); useDirty(Object.keys(counts).length > 0);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [posting, setPosting] = useState(false);
+  const [posting, setPosting] = useState(false); const until = (settings as unknown as { firstDays?: string }).firstDays; const [what, setWhat] = useState<'' | 'opening' | 'count'>(''); const first = !!until && what === 'opening';
 
   const categories = useMemo(
     () => ['All', ...Array.from(new Set(products.map((p) => p.category)))],
@@ -66,11 +66,11 @@ export const StockTakeView: React.FC = () => {
           sysQty,
           countedQty,
           delta: Number((countedQty - sysQty).toFixed(2)),
-          reason: reasons[p.id]?.trim() || 'Physical stock take variance',
+          reason: reasons[p.id]?.trim() || (first ? 'Opening stock' : 'Physical stock take variance'),
         };
       })
       .filter((e) => e.delta !== 0);
-  }, [products, branch, counts, reasons]);
+  }, [products, branch, counts, reasons, first]);
 
   const stats = useMemo(() => {
     const countedTotal = Object.keys(counts).length;
@@ -91,12 +91,13 @@ export const StockTakeView: React.FC = () => {
     setConfirmOpen(false);
     if (varianceEntries.length === 0) return;
     setPosting(true);
-    const ok = await store.countStock(branch, varianceEntries.map((e) => ({ productId: e.product.id, countedQty: e.countedQty, systemQty: e.sysQty, reason: e.reason })));
+    const ok = await store.countStock(branch, varianceEntries.map((e) => ({ productId: e.product.id, countedQty: e.countedQty, systemQty: e.sysQty, reason: e.reason })), first);
     setPosting(false);
     if (ok) {
       setCounts({});
       setReasons({});
-      onNotify(
+      const free = (ok as { noCost?: string[] }).noCost || [];
+      onNotify(first ? `Opening stock saved for ${varianceEntries.length} item${varianceEntries.length === 1 ? '' : 's'}.${free.length ? ` No cost price, so counted as nothing: ${free.slice(0, 3).join(', ')}${free.length > 3 ? ` and ${free.length - 3} more` : ''}.` : ''}` :
         `Posted stock take for ${branch}: ${varianceEntries.length} variance adjustment${varianceEntries.length === 1 ? '' : 's'} recorded.`
       );
     }
@@ -158,17 +159,18 @@ export const StockTakeView: React.FC = () => {
           <button
             type="button"
             className="btn btn-primary"
-            disabled={posting || varianceEntries.length === 0}
+            disabled={posting || varianceEntries.length === 0 || (!!until && !what)} title={until && !what ? 'Choose what kind of count this is first' : undefined}
             onClick={() => setConfirmOpen(true)}
           >
             <CheckCircle2 size={15} />{' '}
             {posting
               ? 'Posting...'
-              : `Post ${varianceEntries.length} Variance Adjustment${varianceEntries.length === 1 ? '' : 's'}`}
+              : first ? `Save Opening Stock (${varianceEntries.length})` : `Post ${varianceEntries.length} Variance Adjustment${varianceEntries.length === 1 ? '' : 's'}`}
           </button>
         </div>
 
         <div className="panel-body" style={{ paddingBottom: 10 }}>
+          {until && <div className="first-count"><label htmlFor="what-count"><b>What kind of count is this?</b></label><select id="what-count" className="select" style={{ width: 340 }} value={what} onChange={(e) => setWhat(e.target.value as typeof what)}><option value="">Choose…</option><option value="opening">Opening stock: what we had on day one</option><option value="count">A normal stock count</option></select><span className="field-hint" style={{ margin: 0 }}>{what === 'count' ? 'A difference changes the profit.' : what === 'opening' ? 'It goes to the opening balances, not to profit.' : `Opening stock can be entered until ${until}.`}</span></div>}
           <div className="toolbar" style={{ flexWrap: 'wrap' }}>
             <select
               className="select"
@@ -386,9 +388,9 @@ export const StockTakeView: React.FC = () => {
 
       <ConfirmDialog
         open={confirmOpen}
-        title="Post Stock Take Adjustments?"
-        message={`This will update ${varianceEntries.length} product balance${varianceEntries.length === 1 ? '' : 's'} in ${branch} with a net cost impact of ${money(stats.netImpact)}, and log every variance to the Audit Trail.`}
-        confirmLabel="Post Adjustments"
+        title={first ? 'Save Opening Stock?' : 'Post Stock Take Adjustments?'}
+        message={first ? `${varianceEntries.length} item${varianceEntries.length === 1 ? '' : 's'} in ${branch}, worth ${money(stats.netImpact)} at cost, will be saved as what the shop had when it started with BuildForge.` : `This will update ${varianceEntries.length} product balance${varianceEntries.length === 1 ? '' : 's'} in ${branch} with a net cost impact of ${money(stats.netImpact)}, and log every variance to the Audit Trail.`}
+        confirmLabel={first ? 'Save Opening Stock' : 'Post Adjustments'}
         onConfirm={handleConfirmPost}
         onCancel={() => setConfirmOpen(false)}
       />

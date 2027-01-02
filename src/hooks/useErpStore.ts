@@ -129,7 +129,7 @@ export function useErpStore(notify: (m: string) => void) {
 
   const go = useMemo(() => ({
     saveProduct: (p: Partial<Product>, id?: string): Promise<{ id?: string } | null> => act('product', { ...p, id, costPrice: perms.has('costs.view') || !id ? p.costPrice : undefined }), deleteProduct: (id: string) => ok('product_remove', { id }),
-    countStock: (branch: string, entries: { productId: string; countedQty: number; systemQty?: number; reason: string }[]) => ok('count', { branch, entries }),
+    countStock: (branch: string, entries: { productId: string; countedQty: number; systemQty?: number; reason: string }[], opening = false) => act('count', { branch, entries, ...(opening ? { opening } : {}) }),
     recordStockAdjustment: (p: Product, branch: string, countedQty: number, reason: string) => ok('count', { branch, entries: [{ productId: p.id, countedQty, reason }] }),
     transferStock: (x: { product: Product; fromBranch: string; toBranch: string; qty: number; note?: string }) => ok('transfer', { productId: x.product.id, fromBranch: x.fromBranch, toBranch: x.toBranch, qty: x.qty, note: x.note }),
     unpackBulkStock: (x: { packId: string; productId: string; branch: string; packs: number; packSize: number }) => ok('unpack', x),

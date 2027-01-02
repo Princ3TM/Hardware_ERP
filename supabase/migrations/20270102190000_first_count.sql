@@ -1,0 +1,14 @@
+-- The first stock count is what the shop already had, not profit: it goes to the opening balances. Only the person who sorts the opening balances may say so, and only in the first 60 days.
+create function app.patch_fn(f text, variadic w text[]) returns void language plpgsql set search_path = '' as $$ declare s text := pg_get_functiondef(f::regproc); i int; begin for i in 1 .. array_length(w, 1) / 2 loop if position(w[i * 2 - 1] in s) = 0 then raise exception 'In % these words were not found: %', f, left(w[i * 2 - 1], 80); end if; s := replace(s, w[i * 2 - 1], w[i * 2]); end loop; execute s; end $$;
+create function app.first_days(c app.ctx) returns date language sql stable set search_path = '' as $$ select (coalesce((data ->> 'resetAt')::timestamp, created_at at time zone 'Africa/Harare') + interval '60 days')::date from app.orgs where id = c.org $$;
+select app.patch_fn('app.do_count',
+  'n int := 0; begin', 'n int := 0; op boolean := coalesce((p ->> ''opening'')::boolean, false); free jsonb := ''[]''; begin
+  if op then if not app.can(c, ''capital.edit'') then raise exception ''Only someone who may record the opening balances can enter opening stock. Save it as a normal stock count, or ask the owner'' using errcode = ''42501''; end if; if app.today() > app.first_days(c) then raise exception ''Opening stock can only be entered in the first 60 days. Save this as a normal stock count''; end if; perform app.capital_ok(c); end if;',
+  'if why is null then raise', 'if op then if exists (select 1 from app.moves m where m.org = c.org and m.product = pr.id and m.branch = br and m.kind = ''count'') then raise exception ''% has already had a normal stock count here. Save it as a normal stock count'', pr.name; end if; why := coalesce(why, ''Opening stock''); if pr.cost = 0 and df > 0 then free := free || to_jsonb(pr.name); end if; end if; if why is null then raise',
+  'if df > 0 then v := app.stock_in(', 'if op then perform app.open_stock(c, pr.id, br, df, pr.cost, ''Opening stock: '' || pr.name); v := round(df * pr.cost, 2); else if df > 0 then v := app.stock_in(',
+  'jsonb_build_object(''a'', ''5020'', ''c'', v, ''branch'', br)));', 'jsonb_build_object(''a'', ''5020'', ''c'', v, ''branch'', br))); end if;',
+  '''reason'', why, ''adjustedBy'', c.name)', '''reason'', why, ''adjustedBy'', c.name, ''opening'', op)',
+  'return jsonb_build_object(''changed'', n)', 'return jsonb_build_object(''changed'', n, ''noCost'', free)');
+-- the stock take page asks which kind of count it is while opening stock may still be entered
+select app.patch_fn('app.do_sync', '''org'', app.show_org(c)', '''org'', app.show_org(c) || case when app.can(c, ''capital.edit'') and app.today() <= app.first_days(c) then jsonb_build_object(''firstDays'', app.first_days(c)) else ''{}'' end');
+revoke all on all functions in schema app from public, anon, authenticated; drop function app.patch_fn(text, text[]);
